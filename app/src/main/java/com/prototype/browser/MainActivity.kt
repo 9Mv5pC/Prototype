@@ -94,6 +94,9 @@ import com.prototype.browser.core.ui.theme.PrototypeMotion
 import com.prototype.browser.core.ui.theme.PrototypeRadii
 import com.prototype.browser.core.ui.theme.PrototypeTheme
 import com.prototype.browser.core.ui.theme.ThemeMode
+import com.prototype.browser.downloads.DownloadAnythingScreen
+import com.prototype.browser.downloads.DownloadsManagerScreen
+import com.prototype.browser.downloads.DownloadsViewModel
 import com.prototype.browser.privacy.DomainUtils
 import com.prototype.browser.privacy.FireClearSelection
 import com.prototype.browser.security.AppLockManager
@@ -119,6 +122,8 @@ private enum class AppScreen {
     TABS,
     BOOKMARKS,
     HISTORY,
+    DOWNLOAD_ANYTHING,
+    DOWNLOADS_MANAGER,
     SECURITY_CENTER,
     VAULT,
     PERMISSIONS,
@@ -171,11 +176,15 @@ class MainActivity : FragmentActivity() {
             val homeViewModel: HomeViewModel = hiltViewModel()
             val securityViewModel: SecurityCenterViewModel = hiltViewModel()
             val vaultViewModel: VaultViewModel = hiltViewModel()
+            val downloadsViewModel: DownloadsViewModel = hiltViewModel()
 
             val browserState by browserViewModel.uiState.collectAsStateWithLifecycle()
             val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
             val securityState by securityViewModel.uiState.collectAsStateWithLifecycle()
             val vaultCredentials by vaultViewModel.credentials.collectAsStateWithLifecycle()
+            val daState by downloadsViewModel.daState.collectAsStateWithLifecycle()
+            val downloadItems by downloadsViewModel.downloads.collectAsStateWithLifecycle()
+            val downloadTelemetry by downloadsViewModel.telemetry.collectAsStateWithLifecycle()
             val permissionsList by browserViewModel.permissionFirewall.observeAll().collectAsStateWithLifecycle(emptyList())
             val bgTabId by browserViewModel.backgroundOpenedTabId.collectAsStateWithLifecycle()
             val warningPage by browserViewModel.warningPage.collectAsStateWithLifecycle()
@@ -549,8 +558,12 @@ class MainActivity : FragmentActivity() {
                                                         }
                                                     }
                                                 },
-                                                onDownloadRequested = { _, _, _ ->
-                                                    toastMsg = "Download engine coming in M5" to PrototypeIcons.Dl
+                                                onDownloadRequested = { dlUrl, disp, mime ->
+                                                    val suggested = disp?.substringAfter("filename=", "")?.trim('"', ' ')
+                                                        ?.takeIf { it.isNotBlank() }
+                                                        ?: dlUrl.substringAfterLast('/').substringBefore('?').ifBlank { "download.bin" }
+                                                    downloadsViewModel.enqueueDirectDownload(dlUrl, suggested, mime)
+                                                    toastMsg = "Download queued: $suggested" to PrototypeIcons.Dl
                                                 },
                                                 onShowFileChooser = { callback, params ->
                                                     pendingFileCallback?.onReceiveValue(null)
@@ -643,7 +656,7 @@ class MainActivity : FragmentActivity() {
                                                     }
                                                 },
                                                 onOpenDownloadAnything = {
-                                                    toastMsg = "Download Anything coming in M5" to PrototypeIcons.Dl
+                                                    currentScreen = AppScreen.DOWNLOAD_ANYTHING
                                                 },
                                                 onOpenTab = browserViewModel::openTab,
                                                 onAddShortcut = homeViewModel::addShortcut,
@@ -724,6 +737,80 @@ class MainActivity : FragmentActivity() {
                                             },
                                             onDeleteEntry = browserViewModel::deleteHistoryEntry,
                                             onClearRange = browserViewModel::clearHistorySince,
+                                            onBack = { currentScreen = AppScreen.BROWSER },
+                                        )
+                                    }
+
+                                    AppScreen.DOWNLOAD_ANYTHING -> {
+                                        DownloadAnythingScreen(
+                                            uiState = daState,
+                                            activeDownloadsCount = downloadItems.count { it.status != "DONE" },
+                                            onUrlChange = downloadsViewModel::setUrlInput,
+                                            onClear = downloadsViewModel::clearInput,
+                                            onAnalyze = downloadsViewModel::analyze,
+                                            onSelectSegment = downloadsViewModel::selectSegment,
+                                            onSelectVideo = downloadsViewModel::selectVideo,
+                                            onSelectAudio = downloadsViewModel::selectAudio,
+                                            onImageFormatFilter = downloadsViewModel::setImageFormatFilter,
+                                            onToggleImage = downloadsViewModel::toggleImage,
+                                            onSelectAllImages = downloadsViewModel::selectAllVisibleImages,
+                                            onToggleGroup = downloadsViewModel::toggleGroup,
+                                            onUpdateTemplate = downloadsViewModel::updateTemplate,
+                                            onUpdateZipName = downloadsViewModel::updateZipName,
+                                            onPackAsZipChange = downloadsViewModel::setPackAsZip,
+                                            onResetCustomize = downloadsViewModel::resetCustomizeDefaults,
+                                            onStartDownload = {
+                                                downloadsViewModel.startDownload()?.let { msg ->
+                                                    toastMsg = msg to PrototypeIcons.Dl
+                                                }
+                                            },
+                                            onAcceptNotice = downloadsViewModel::acceptResponsibilityNotice,
+                                            onDismissNotice = downloadsViewModel::dismissResponsibilityNotice,
+                                            onConfirmRisky = {
+                                                downloadsViewModel.confirmRiskyDownload()
+                                                toastMsg = "Download started" to PrototypeIcons.Dl
+                                            },
+                                            onDismissRisky = downloadsViewModel::dismissRiskyDownload,
+                                            onOpenDownloadsManager = { currentScreen = AppScreen.DOWNLOADS_MANAGER },
+                                            onBack = { currentScreen = AppScreen.BROWSER },
+                                        )
+                                    }
+
+                                    AppScreen.DOWNLOADS_MANAGER -> {
+                                        DownloadsManagerScreen(
+                                            downloads = downloadItems,
+                                            telemetry = downloadTelemetry,
+                                            onPause = downloadsViewModel::pauseTransfer,
+                                            onResume = downloadsViewModel::resumeTransfer,
+                                            onCancel = downloadsViewModel::cancelTransfer,
+                                            onOpen = { item ->
+                                                val uriStr = item.localUri
+                                                if (uriStr.isNullOrBlank()) {
+                                                    toastMsg = "File path unavailable" to PrototypeIcons.File
+                                                } else {
+                                                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                        setDataAndType(uriStr.toUri(), item.mimeType)
+                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                    }
+                                                    runCatching { startActivity(viewIntent) }
+                                                        .onFailure { toastMsg = "No app found to open ${item.fileName}" to PrototypeIcons.File }
+                                                }
+                                            },
+                                            onShare = { item ->
+                                                val uriStr = item.localUri
+                                                if (!uriStr.isNullOrBlank()) {
+                                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                        type = item.mimeType
+                                                        putExtra(Intent.EXTRA_STREAM, uriStr.toUri())
+                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                    }
+                                                    startActivity(Intent.createChooser(sendIntent, "Share ${item.fileName}"))
+                                                } else {
+                                                    shareText(item.url, item.fileName)
+                                                }
+                                            },
+                                            onRename = downloadsViewModel::renameDownload,
+                                            onDelete = downloadsViewModel::deleteDownload,
                                             onBack = { currentScreen = AppScreen.BROWSER },
                                         )
                                     }
@@ -881,8 +968,8 @@ class MainActivity : FragmentActivity() {
                                         val title = activeTab?.title ?: "Prototype"
                                         shareText(url, title)
                                     }
-                                    MenuAction.DOWNLOAD_ANYTHING -> toastMsg = "Download Anything coming in M5" to PrototypeIcons.Dl
-                                    MenuAction.DOWNLOADS -> toastMsg = "Downloads coming in M5" to PrototypeIcons.Dl
+                                    MenuAction.DOWNLOAD_ANYTHING -> currentScreen = AppScreen.DOWNLOAD_ANYTHING
+                                    MenuAction.DOWNLOADS -> navigateProtected(AppScreen.DOWNLOADS_MANAGER, browserState.settings.lockDownloads)
                                     MenuAction.SETTINGS -> currentScreen = AppScreen.SECURITY_CENTER
                                     MenuAction.FUMUX -> toastMsg = "Fumux coming in M7" to PrototypeIcons.Term
                                     MenuAction.FIRE_BUTTON -> fireModalVisible = true
