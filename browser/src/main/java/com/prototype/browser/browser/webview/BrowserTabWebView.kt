@@ -39,19 +39,8 @@ import com.prototype.browser.browser.tabs.SslDetails
 import com.prototype.browser.browser.tabs.TabRepository
 import com.prototype.browser.browser.tabs.TabSecurityState
 import com.prototype.browser.data.prefs.AppSettings
+import com.prototype.browser.privacy.WebRequestInterceptor
 import java.text.DateFormat
-
-interface WebRequestInterceptor {
-    fun shouldIntercept(
-        request: WebResourceRequest,
-        documentUrl: String?,
-        tabId: String,
-    ): WebResourceResponse?
-
-    fun upgradeUrlIfNeeded(url: String, httpsOnly: Boolean): String? = null
-    fun isSafeBrowsingBlocked(url: String): Boolean = false
-    fun onSafeBrowsingThreat(url: String, threatType: Int) {}
-}
 
 @SuppressLint("SetJavaScriptEnabled")
 fun createOrReuseBrowserWebView(
@@ -206,6 +195,9 @@ fun createOrReuseBrowserWebView(
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
             val failing = request.url?.toString() ?: tab.url
+            if (failing.startsWith("https://", ignoreCase = true) && !settings.httpsOnly) {
+                interceptor?.onHttpsUpgradeFailed(failing)
+            }
             val desc = error.description?.toString()?.takeIf { it.isNotBlank() } ?: "Unable to reach site"
             val title = when (error.errorCode) {
                 ERROR_HOST_LOOKUP -> "Site can't be reached"

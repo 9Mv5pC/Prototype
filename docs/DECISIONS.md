@@ -32,7 +32,7 @@
 | SQLCipher (`net.zetetic:sqlcipher-android`) | Encrypted Room SQLite | BSD-style (Zetetic) | Compatible; include notice |
 | OkHttp / Jsoup (for MediaResolver HTML scraping) | Networking & HTML parsing | Apache 2.0 / MIT | Compatible; include notices |
 | DuckDuckGo Android architecture patterns & selected URL/tracker concepts | Reference architecture | Apache 2.0 | Retain NOTICE & attribution where applicable; no DDG trademarks/fonts |
-| Bundled Tracker Blocklist | Tracker blocking | Documented in M4 | Must verify & record exact list license (e.g. EasyPrivacy / Disconnect / DDG TDS) before bundling |
+| Bundled Tracker Blocklist | Tracker blocking | Apache 2.0 | Curated built-in rule set (`privacy/src/main/res/raw/tracker_blocklist.json`); signed remote updates use Ed25519 + ETag |
 
 ## 5. Google Play Policy & Legal Compliance Checklist
 - **Browser & WebView:** Safe Browsing enabled, cleartext blocked by default via `network_security_config` (except explicit user-entered HTTP when HTTPS-only is off), no silent SSL bypass.

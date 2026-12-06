@@ -19,6 +19,10 @@ import com.prototype.browser.data.db.HistoryDao
 import com.prototype.browser.data.db.HistoryEntryEntity
 import com.prototype.browser.data.prefs.AppSettings
 import com.prototype.browser.data.prefs.SettingsDataStore
+import com.prototype.browser.privacy.DomainUtils
+import com.prototype.browser.privacy.FireClearSelection
+import com.prototype.browser.privacy.FireDataCleaner
+import com.prototype.browser.privacy.PrivacyWebInterceptor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +53,8 @@ data class BrowserUiState(
 @HiltViewModel
 class BrowserViewModel @Inject constructor(
     val tabRepository: TabRepository,
+    val privacyInterceptor: PrivacyWebInterceptor,
+    private val fireDataCleaner: FireDataCleaner,
     private val settingsDataStore: SettingsDataStore,
     private val historyDao: HistoryDao,
     private val bookmarkDao: BookmarkDao,
@@ -123,6 +129,18 @@ class BrowserViewModel @Inject constructor(
         currentWebViewRef = WeakReference(webView)
     }
 
+    fun burnData(selection: FireClearSelection, onDone: () -> Unit) {
+        viewModelScope.launch {
+            fireDataCleaner.clear(selection) {
+                tabRepository.resetAllForFireButton()
+            }
+            if (selection.clearTabs) {
+                _showingPage.value = false
+            }
+            onDone()
+        }
+    }
+
     fun submitQueryOrUrl(rawInput: String) {
         val state = uiState.value
         val resolved = OmnibarUrlClassifier.resolve(
@@ -131,7 +149,7 @@ class BrowserViewModel @Inject constructor(
             httpsOnly = state.settings.httpsOnly,
         )
         val targetUrl = when (resolved) {
-            is OmnibarResolution.Navigate -> resolved.url
+            is OmnibarResolution.Navigate -> DomainUtils.stripTrackingParameters(resolved.url)
             is OmnibarResolution.Search -> resolved.searchUrl
         }
         navigateActiveTab(targetUrl)

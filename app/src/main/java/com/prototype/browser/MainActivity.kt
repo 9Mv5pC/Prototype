@@ -73,6 +73,7 @@ import com.prototype.browser.browser.home.HomeScreen
 import com.prototype.browser.browser.home.HomeViewModel
 import com.prototype.browser.browser.ui.BookmarksScreen
 import com.prototype.browser.browser.ui.BrowserViewModel
+import com.prototype.browser.browser.ui.FireButtonModal
 import com.prototype.browser.browser.ui.HistoryScreen
 import com.prototype.browser.browser.ui.MenuAction
 import com.prototype.browser.browser.ui.MenuBottomSheet
@@ -128,6 +129,7 @@ class MainActivity : ComponentActivity() {
 
             var currentScreen by remember { mutableStateOf(AppScreen.BROWSER) }
             var menuVisible by remember { mutableStateOf(false) }
+            var fireModalVisible by remember { mutableStateOf(false) }
             var toolbarVisible by remember { mutableStateOf(true) }
             var toastMsg by remember { mutableStateOf<Pair<String, Int>?>(null) }
             var activeWebDialog by remember { mutableStateOf<WebDialogRequest?>(null) }
@@ -369,7 +371,7 @@ class MainActivity : ComponentActivity() {
                                                 tabRepository = browserViewModel.tabRepository,
                                                 settings = browserState.settings,
                                                 isBookmarked = isBookmarked,
-                                                interceptor = null,
+                                                interceptor = browserViewModel.privacyInterceptor,
                                                 onWebViewReady = browserViewModel::attachWebView,
                                                 onSubmitUrl = browserViewModel::submitQueryOrUrl,
                                                 onBackToHome = browserViewModel::returnHome,
@@ -616,12 +618,24 @@ class MainActivity : ComponentActivity() {
                                     MenuAction.DOWNLOADS -> toastMsg = "Downloads coming in M5" to PrototypeIcons.Dl
                                     MenuAction.SETTINGS -> toastMsg = "Settings coming in M6" to PrototypeIcons.Gear
                                     MenuAction.FUMUX -> toastMsg = "Fumux coming in M7" to PrototypeIcons.Term
-                                    MenuAction.FIRE_BUTTON -> toastMsg = "Fire Button coming in M4" to PrototypeIcons.Flame
+                                    MenuAction.FIRE_BUTTON -> fireModalVisible = true
                                 }
                             },
                             onDismiss = { menuVisible = false },
                         )
                     }
+
+                    FireButtonModal(
+                        visible = fireModalVisible,
+                        onDismiss = { fireModalVisible = false },
+                        onConfirmBurn = { selection ->
+                            browserViewModel.burnData(selection) {
+                                fireModalVisible = false
+                                currentScreen = AppScreen.BROWSER
+                                toastMsg = "Data cleared" to PrototypeIcons.Check
+                            }
+                        },
+                    )
 
                     fullscreenView?.let { customView ->
                         Box(

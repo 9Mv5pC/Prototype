@@ -60,7 +60,7 @@ import com.prototype.browser.browser.tabs.SslDetails
 import com.prototype.browser.browser.tabs.TabRepository
 import com.prototype.browser.browser.tabs.TabSecurityState
 import com.prototype.browser.browser.webview.BrowserWebViewContainer
-import com.prototype.browser.browser.webview.WebRequestInterceptor
+import com.prototype.browser.privacy.WebRequestInterceptor
 import com.prototype.browser.core.ui.components.PrototypeButton
 import com.prototype.browser.core.ui.components.PrototypeButtonStyle
 import com.prototype.browser.core.ui.components.PrototypeCard
