@@ -20,12 +20,32 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("PROTOTYPE_KEYSTORE_FILE")
+                ?: project.findProperty("PROTOTYPE_KEYSTORE_FILE")?.toString()
+            if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("PROTOTYPE_KEYSTORE_PASSWORD")
+                    ?: project.findProperty("PROTOTYPE_KEYSTORE_PASSWORD")?.toString()
+                keyAlias = System.getenv("PROTOTYPE_KEY_ALIAS")
+                    ?: project.findProperty("PROTOTYPE_KEY_ALIAS")?.toString()
+                keyPassword = System.getenv("PROTOTYPE_KEY_PASSWORD")
+                    ?: project.findProperty("PROTOTYPE_KEY_PASSWORD")?.toString()
+            } else {
+                // Fall back to debug keystore for local CI verification builds without secrets in VCS.
+                initWith(getByName("debug"))
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             isMinifyEnabled = false
         }
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

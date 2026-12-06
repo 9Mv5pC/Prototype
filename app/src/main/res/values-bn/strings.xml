@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">প্রোটোটাইপ</string>
+    <string name="terminal_name">ফিউমাক্স</string>
+    <string name="shortcut_new_tab">নতুন ট্যাব</string>
+    <string name="shortcut_new_incognito">নতুন গোপন ট্যাব</string>
+    <string name="search_selection_label">প্রোটোটাইপে খুঁজুন</string>
+    <string name="toast_bookmarks_exported">বুকমার্ক এক্সপোর্ট হয়েছে</string>
+    <string name="toast_data_cleared">ডেটা মুছে ফেলা হয়েছে</string>
+    <string name="toast_on_home">আপনি হোমে আছেন</string>
+    <string name="toast_settings_exported">এনক্রিপ্টেড সেটিংস এক্সপোর্ট হয়েছে</string>
+    <string name="toast_settings_imported">সেটিংস ইমপোর্ট হয়েছে</string>
+    <string name="toast_invalid_backup">অবৈধ এনক্রিপ্টেড ব্যাকআপ</string>
+    <string name="toast_profile_exported">এনক্রিপ্টেড প্রোফাইল এক্সপোর্ট হয়েছে</string>
+    <string name="toast_profile_reset">প্রোফাইল ডিফল্টে রিসেট হয়েছে</string>
+    <string name="toast_speech_unavailable">ভয়েস অনুসন্ধান উপলব্ধ নয়</string>
+</resources>

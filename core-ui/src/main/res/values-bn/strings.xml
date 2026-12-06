@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="proto_app_name">প্রোটোটাইপ</string>
+    <string name="proto_terminal_name">ফিউমাক্স</string>
+    <string name="proto_home">হোম</string>
+    <string name="proto_back">পিছনে</string>
+    <string name="proto_forward">সামনে</string>
+    <string name="proto_tabs">ট্যাবসমূহ</string>
+    <string name="proto_menu">মেনু</string>
+    <string name="proto_close">বন্ধ করুন</string>
+    <string name="proto_cancel">বাতিল</string>
+    <string name="proto_save">সংরক্ষণ</string>
+    <string name="proto_delete">মুছুন</string>
+    <string name="proto_share">শেয়ার করুন</string>
+    <string name="proto_copy">কপি</string>
+    <string name="proto_paste">পেস্ট</string>
+    <string name="proto_clear">পরিষ্কার করুন</string>
+    <string name="proto_reset">রিসেট</string>
+    <string name="proto_search_hint">ওয়েবে খুঁজুন বা URL লিখুন</string>
+    <string name="proto_new_tab">নতুন ট্যাব</string>
+    <string name="proto_new_incognito_tab">নতুন গোপন ট্যাব</string>
+    <string name="proto_bookmarks">বুকমার্ক</string>
+    <string name="proto_history">ইতিহাস</string>
+    <string name="proto_downloads">ডাউনলোড</string>
+    <string name="proto_download_anything">যেকোনো কিছু ডাউনলোড</string>
+    <string name="proto_settings">সেটিংস</string>
+    <string name="proto_profile">প্রোফাইল</string>
+    <string name="proto_security_center">সিকিউরিটি সেন্টার</string>
+    <string name="proto_site_permissions">সাইটের অনুমতি</string>
+    <string name="proto_passwords_vault">পাসওয়ার্ড ভল্ট</string>
+    <string name="proto_fire_button">ব্রাউজিং ডেটা মুছুন</string>
+    <string name="proto_data_cleared">ডেটা মুছে ফেলা হয়েছে</string>
+    <string name="proto_on_home">আপনি হোমে আছেন</string>
+    <string name="proto_theme_light">হালকা</string>
+    <string name="proto_theme_dark">গাঢ়</string>
+    <string name="proto_theme_system">সিস্টেম</string>
+    <string name="proto_security_protected">সুরক্ষিত</string>
+    <string name="proto_security_attention">মনোযোগ প্রয়োজন</string>
+    <string name="proto_security_at_risk">ঝুঁকিপূর্ণ</string>
+    <string name="proto_fumux_simulated_footer">কমান্ড সিমুলেটেড · আসল PTY ব্যাকএন্ড স্থগিত</string>
+    <string name="proto_local_only_notice">সবকিছু এই ডিভাইসেই থাকে</string>
+    <string name="proto_analyze">বিশ্লেষণ করুন</string>
+    <string name="proto_unlock">আনলক করুন</string>
+    <string name="proto_locked_title">প্রোটোটাইপ লক করা আছে</string>
+
+    <plurals name="proto_tabs_count">
+        <item quantity="one">%dটি ট্যাব</item>
+        <item quantity="other">%dটি ট্যাব</item>
+    </plurals>
+    <plurals name="proto_items_count">
+        <item quantity="one">%dটি আইটেম</item>
+        <item quantity="other">%dটি আইটেম</item>
+    </plurals>
+    <plurals name="proto_trackers_blocked">
+        <item quantity="one">%dটি ট্র্যাকার ব্লক হয়েছে</item>
+        <item quantity="other">%dটি ট্র্যাকার ব্লক হয়েছে</item>
+    </plurals>
+</resources>

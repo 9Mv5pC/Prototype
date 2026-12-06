@@ -31,7 +31,7 @@ data class PrototypeTypography(
 )
 
 fun buildPrototypeTypography(fontScale: Float = 1f): PrototypeTypography {
-    val s = fontScale.coerceIn(0.85f, 1.4f)
+    val s = fontScale.coerceIn(0.85f, 2.0f)
     return PrototypeTypography(
         display = TextStyle(
             fontFamily = FontFamily.SansSerif,
@@ -100,6 +100,7 @@ object PrototypeTheme {
 fun resolvePrototypeColors(
     isDark: Boolean,
     accentIndex: Int,
+    highContrast: Boolean = false,
 ): PrototypeColors {
     val base = if (isDark) DarkBaseColors else LightBaseColors
     val swatch = AccentSwatches.getOrElse(accentIndex) { AccentSwatches.first() }
@@ -116,11 +117,19 @@ fun resolvePrototypeColors(
     }
     val onAccent = if (accentIndex == 0) base.onAccent else computeOnAccent(accent)
 
-    return base.copy(
+    val resolved = base.copy(
         accent = accent,
         accentHover = accentHover,
         accentSoft = accentSoft,
         onAccent = onAccent,
+    )
+    if (!highContrast) return resolved
+    return resolved.copy(
+        border = if (isDark) Color(0x47FFFFFF) else Color(0x40101828),
+        borderStrong = if (isDark) Color(0x66FFFFFF) else Color(0x66101828),
+        text1 = if (isDark) Color.White else Color.Black,
+        text2 = if (isDark) Color(0xFFD5DCE6) else Color(0xFF1E293B),
+        text3 = if (isDark) Color(0xFFABB5C4) else Color(0xFF334155),
     )
 }
 
@@ -129,6 +138,7 @@ fun PrototypeTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     accentIndex: Int = 0,
     fontScale: Float = 1f,
+    highContrast: Boolean = false,
     animateTheme: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -137,7 +147,11 @@ fun PrototypeTheme(
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val target = resolvePrototypeColors(isDark = isDark, accentIndex = accentIndex)
+    val target = resolvePrototypeColors(
+        isDark = isDark,
+        accentIndex = accentIndex,
+        highContrast = highContrast,
+    )
     val colors = if (animateTheme) {
         val spec = tween<Color>(durationMillis = PrototypeMotion.durationMs, easing = PrototypeMotion.ease)
         target.copy(

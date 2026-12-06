@@ -472,6 +472,7 @@ class MainActivity : FragmentActivity() {
                 themeMode = themeMode,
                 accentIndex = browserState.settings.accentIndex,
                 fontScale = browserState.settings.fontScale,
+                highContrast = browserState.settings.highContrast,
             ) {
                 val colors = PrototypeTheme.colors
                 BackHandler(

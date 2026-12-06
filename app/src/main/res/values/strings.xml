@@ -5,4 +5,13 @@
     <string name="shortcut_new_tab">New tab</string>
     <string name="shortcut_new_incognito">New incognito tab</string>
     <string name="search_selection_label">Search in Prototype</string>
+    <string name="toast_bookmarks_exported">Bookmarks exported</string>
+    <string name="toast_data_cleared">Data cleared</string>
+    <string name="toast_on_home">You are on Home</string>
+    <string name="toast_settings_exported">Encrypted settings exported</string>
+    <string name="toast_settings_imported">Settings imported</string>
+    <string name="toast_invalid_backup">Invalid encrypted backup</string>
+    <string name="toast_profile_exported">Encrypted profile exported</string>
+    <string name="toast_profile_reset">Profile reset to defaults</string>
+    <string name="toast_speech_unavailable">Speech recognizer not available</string>
 </resources>

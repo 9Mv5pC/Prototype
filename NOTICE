@@ -1,0 +1,21 @@
+Prototype Browser
+Copyright 2026 Prototype Contributors
+
+This software is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Architectural Reference & Attributions:
+- Certain browser privacy and WebView interception architectural patterns were
+  informed by DuckDuckGo Android (https://github.com/duckduckgo/Android),
+  licensed under the Apache License, Version 2.0, Copyright Duck Duck Go, Inc.
+  All code in this repository was written independently for Prototype; no
+  DuckDuckGo trademarks, logos, artwork, fonts, or proprietary assets are
+  included.
+
+Third-Party Open Source Components:
+- Android Jetpack (Core, Compose, Lifecycle, Room, DataStore, WorkManager,
+  Biometric, Credentials, Browser, WebKit) — Apache License 2.0
+- Dagger Hilt — Apache License 2.0
+- Kotlin & Kotlinx Coroutines / Serialization — Apache License 2.0
+- OkHttp — Apache License 2.0
+- Jsoup HTML Parser — MIT License
+- SQLCipher for Android (`net.zetetic:sqlcipher-android`) — BSD-style License

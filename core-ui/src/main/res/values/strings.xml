@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="proto_app_name">Prototype</string>
+    <string name="proto_terminal_name">Fumux</string>
+    <string name="proto_home">Home</string>
+    <string name="proto_back">Back</string>
+    <string name="proto_forward">Forward</string>
+    <string name="proto_tabs">Tabs</string>
+    <string name="proto_menu">Menu</string>
+    <string name="proto_close">Close</string>
+    <string name="proto_cancel">Cancel</string>
+    <string name="proto_save">Save</string>
+    <string name="proto_delete">Delete</string>
+    <string name="proto_share">Share</string>
+    <string name="proto_copy">Copy</string>
+    <string name="proto_paste">Paste</string>
+    <string name="proto_clear">Clear</string>
+    <string name="proto_reset">Reset</string>
+    <string name="proto_search_hint">Search the web or enter URL</string>
+    <string name="proto_new_tab">New tab</string>
+    <string name="proto_new_incognito_tab">New incognito tab</string>
+    <string name="proto_bookmarks">Bookmarks</string>
+    <string name="proto_history">History</string>
+    <string name="proto_downloads">Downloads</string>
+    <string name="proto_download_anything">Download Anything</string>
+    <string name="proto_settings">Settings</string>
+    <string name="proto_profile">Profile</string>
+    <string name="proto_security_center">Security Center</string>
+    <string name="proto_site_permissions">Site Permissions</string>
+    <string name="proto_passwords_vault">Passwords Vault</string>
+    <string name="proto_fire_button">Clear browsing data</string>
+    <string name="proto_data_cleared">Data cleared</string>
+    <string name="proto_on_home">You are on Home</string>
+    <string name="proto_theme_light">Light</string>
+    <string name="proto_theme_dark">Dark</string>
+    <string name="proto_theme_system">System</string>
+    <string name="proto_security_protected">Protected</string>
+    <string name="proto_security_attention">Needs attention</string>
+    <string name="proto_security_at_risk">At risk</string>
+    <string name="proto_fumux_simulated_footer">Commands are simulated · Real PTY backend deferred</string>
+    <string name="proto_local_only_notice">Everything stays on this device</string>
+    <string name="proto_analyze">Analyze</string>
+    <string name="proto_unlock">Unlock</string>
+    <string name="proto_locked_title">Prototype is locked</string>
+
+    <plurals name="proto_tabs_count">
+        <item quantity="one">%d tab</item>
+        <item quantity="other">%d tabs</item>
+    </plurals>
+    <plurals name="proto_items_count">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <plurals name="proto_trackers_blocked">
+        <item quantity="one">%d tracker blocked</item>
+        <item quantity="other">%d trackers blocked</item>
+    </plurals>
+</resources>

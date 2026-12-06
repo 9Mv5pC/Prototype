@@ -19,4 +19,15 @@ class ThemeContrastTest {
         }
         assertEquals(Color.White, computeOnAccent(Color(0xFF1A73E8)))
     }
+
+    @Test
+    fun highContrastAndScaledTypographyRespectBounds() {
+        val hcLight = resolvePrototypeColors(isDark = false, accentIndex = 0, highContrast = true)
+        val hcDark = resolvePrototypeColors(isDark = true, accentIndex = 2, highContrast = true)
+        assertEquals(Color.Black, hcLight.text1)
+        assertEquals(Color.White, hcDark.text1)
+
+        val scaled200 = buildPrototypeTypography(fontScale = 2.0f)
+        assertEquals(30f, scaled200.body.fontSize.value, 0.01f)
+    }
 }
