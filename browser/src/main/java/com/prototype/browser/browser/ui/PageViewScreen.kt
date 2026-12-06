@@ -102,6 +102,8 @@ fun PageViewScreen(
     onDownloadRequested: (url: String, contentDisposition: String?, mimeType: String?) -> Unit,
     onShowFileChooser: (callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams?) -> Boolean,
     onWebDialogRequest: (WebDialogRequest) -> Unit,
+    onPermissionRequest: (origin: String, permissionType: String, onDecision: (Boolean) -> Unit) -> Unit,
+    onSafeBrowsingWarning: (url: String, reason: String) -> Unit,
     onEnterFullscreen: (view: View, callback: WebChromeClient.CustomViewCallback) -> Unit,
     onExitFullscreen: () -> Unit,
     onShowToast: (String) -> Unit,
@@ -445,6 +447,8 @@ fun PageViewScreen(
                         },
                         onShowFileChooser = onShowFileChooser,
                         onWebDialogRequest = onWebDialogRequest,
+                        onPermissionRequest = onPermissionRequest,
+                        onSafeBrowsingWarning = onSafeBrowsingWarning,
                         onEnterFullscreen = onEnterFullscreen,
                         onExitFullscreen = onExitFullscreen,
                     )

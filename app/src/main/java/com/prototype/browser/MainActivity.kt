@@ -19,7 +19,6 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.FrameLayout
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -39,19 +38,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -66,6 +68,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.prototype.browser.browser.home.FloatingNavBar
@@ -84,32 +87,76 @@ import com.prototype.browser.browser.webview.ExternalIntentValidation
 import com.prototype.browser.browser.webview.ExternalIntentValidator
 import com.prototype.browser.browser.webview.WebDialogHost
 import com.prototype.browser.browser.webview.WebDialogRequest
+import com.prototype.browser.core.ui.components.PrototypeIcon
 import com.prototype.browser.core.ui.components.PrototypeIcons
 import com.prototype.browser.core.ui.components.PrototypeToastBanner
 import com.prototype.browser.core.ui.theme.PrototypeMotion
 import com.prototype.browser.core.ui.theme.PrototypeRadii
 import com.prototype.browser.core.ui.theme.PrototypeTheme
 import com.prototype.browser.core.ui.theme.ThemeMode
+import com.prototype.browser.privacy.DomainUtils
+import com.prototype.browser.privacy.FireClearSelection
+import com.prototype.browser.security.AppLockManager
+import com.prototype.browser.security.AppLockScreen
+import com.prototype.browser.security.ConnectionInfoSheet
+import com.prototype.browser.security.PermissionPromptRequest
+import com.prototype.browser.security.SafeBrowsingWarningScreen
+import com.prototype.browser.security.SecurityCenterScreen
+import com.prototype.browser.security.SecurityCenterViewModel
+import com.prototype.browser.security.SitePermissionGrant
+import com.prototype.browser.security.SitePermissionPromptDialog
+import com.prototype.browser.security.SitePermissionsScreen
+import com.prototype.browser.security.VaultScreen
+import com.prototype.browser.security.VaultViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 private enum class AppScreen {
     BROWSER,
     TABS,
     BOOKMARKS,
     HISTORY,
+    SECURITY_CENTER,
+    VAULT,
+    PERMISSIONS,
 }
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+
+    @Inject
+    lateinit var appLockManager: AppLockManager
 
     private val incomingIntentFlow = MutableStateFlow<Intent?>(null)
+    private var isAppLockedState = mutableStateOf(false)
+    private var currentSettingsRef = mutableStateOf(com.prototype.browser.data.prefs.AppSettings())
+    private var onBackgroundClearHook: (() -> Unit)? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         incomingIntentFlow.value = intent
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val settings = currentSettingsRef.value
+        if (appLockManager.shouldRequireUnlock(settings.appLockEnabled, settings.appLockTimeoutSeconds)) {
+            isAppLockedState.value = true
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            appLockManager.onAppBackgrounded()
+            if (currentSettingsRef.value.clearDataOnExit) {
+                onBackgroundClearHook?.invoke()
+            }
+        }
     }
 
     @OptIn(ExperimentalSharedTransitionApi::class)
@@ -122,28 +169,51 @@ class MainActivity : ComponentActivity() {
         setContent {
             val browserViewModel: BrowserViewModel = hiltViewModel()
             val homeViewModel: HomeViewModel = hiltViewModel()
+            val securityViewModel: SecurityCenterViewModel = hiltViewModel()
+            val vaultViewModel: VaultViewModel = hiltViewModel()
+
             val browserState by browserViewModel.uiState.collectAsStateWithLifecycle()
             val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
+            val securityState by securityViewModel.uiState.collectAsStateWithLifecycle()
+            val vaultCredentials by vaultViewModel.credentials.collectAsStateWithLifecycle()
+            val permissionsList by browserViewModel.permissionFirewall.observeAll().collectAsStateWithLifecycle(emptyList())
             val bgTabId by browserViewModel.backgroundOpenedTabId.collectAsStateWithLifecycle()
+            val warningPage by browserViewModel.warningPage.collectAsStateWithLifecycle()
             val pendingIntent by incomingIntentFlow.collectAsStateWithLifecycle()
 
+            currentSettingsRef.value = browserState.settings
+            onBackgroundClearHook = {
+                browserViewModel.burnData(FireClearSelection()) {}
+            }
+
+            val scope = rememberCoroutineScope()
             var currentScreen by remember { mutableStateOf(AppScreen.BROWSER) }
             var menuVisible by remember { mutableStateOf(false) }
             var fireModalVisible by remember { mutableStateOf(false) }
+            var connectionSheetVisible by remember { mutableStateOf(false) }
             var toolbarVisible by remember { mutableStateOf(true) }
             var toastMsg by remember { mutableStateOf<Pair<String, Int>?>(null) }
             var activeWebDialog by remember { mutableStateOf<WebDialogRequest?>(null) }
+            var activePermissionPrompt by remember { mutableStateOf<PermissionPromptRequest?>(null) }
+            var activeSensorBadge by remember { mutableStateOf<String?>(null) }
             val dialogCounts = remember { mutableStateMapOf<String, Int>() }
             val blockedDialogOrigins = remember { mutableStateMapOf<String, Boolean>() }
             var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
             var fullscreenView by remember { mutableStateOf<View?>(null) }
             var fullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+            var lockError by remember { mutableStateOf<String?>(null) }
+            var appLocked by isAppLockedState
 
             LaunchedEffect(toastMsg) {
                 if (toastMsg != null) {
                     delay(2400)
                     toastMsg = null
                 }
+            }
+
+            // Reset active sensor pill when leaving page
+            LaunchedEffect(browserState.showingPage, browserState.activeTab?.url) {
+                if (!browserState.showingPage) activeSensorBadge = null
             }
 
             // Handle VIEW / WEB_SEARCH / SEND / PROCESS_TEXT / shortcut intents
@@ -190,9 +260,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // FLAG_SECURE when Incognito is active
-            LaunchedEffect(browserState.isIncognitoMode) {
-                if (browserState.isIncognitoMode) {
+            // FLAG_SECURE on Incognito, Security Center, Passwords Vault, and when App Lock is active
+            LaunchedEffect(browserState.isIncognitoMode, currentScreen, appLocked) {
+                val protectScreen = browserState.isIncognitoMode ||
+                    currentScreen == AppScreen.SECURITY_CENTER ||
+                    currentScreen == AppScreen.VAULT ||
+                    appLocked
+                if (protectScreen) {
                     window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -256,13 +330,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val shareUrl: (String, String) -> Unit = { url, title ->
+            val shareText: (String, String) -> Unit = { text, subject ->
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, title)
-                    putExtra(Intent.EXTRA_TEXT, url)
+                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                    putExtra(Intent.EXTRA_TEXT, text)
                 }
-                startActivity(Intent.createChooser(shareIntent, "Share link"))
+                startActivity(Intent.createChooser(shareIntent, "Share"))
             }
 
             val printWebView: (WebView) -> Unit = { webView ->
@@ -290,6 +364,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val navigateProtected: (AppScreen, Boolean) -> Unit = { target, requireAuth ->
+                if (requireAuth && browserState.settings.appLockEnabled) {
+                    appLockManager.authenticate(
+                        activity = this@MainActivity,
+                        title = "Authentication required",
+                        subtitle = "Confirm identity to open protected screen",
+                        onSuccess = { currentScreen = target },
+                        onError = { err -> toastMsg = err to PrototypeIcons.Lock },
+                    )
+                } else {
+                    currentScreen = target
+                }
+            }
+
             val themeMode = when (browserState.settings.themeMode) {
                 "LIGHT" -> ThemeMode.LIGHT
                 "DARK" -> ThemeMode.DARK
@@ -303,15 +391,27 @@ class MainActivity : ComponentActivity() {
             ) {
                 val colors = PrototypeTheme.colors
                 BackHandler(
-                    enabled = fullscreenView != null || menuVisible || currentScreen != AppScreen.BROWSER || browserState.showingPage,
+                    enabled = !appLocked && (
+                        warningPage != null ||
+                            connectionSheetVisible ||
+                            fullscreenView != null ||
+                            menuVisible ||
+                            currentScreen != AppScreen.BROWSER ||
+                            browserState.showingPage
+                        ),
                 ) {
                     when {
+                        warningPage != null -> browserViewModel.dismissWarningBackToSafety()
+                        connectionSheetVisible -> connectionSheetVisible = false
                         fullscreenView != null -> {
                             fullscreenCallback?.onCustomViewHidden()
                             fullscreenView = null
                             fullscreenCallback = null
                         }
                         menuVisible -> menuVisible = false
+                        currentScreen == AppScreen.VAULT || currentScreen == AppScreen.PERMISSIONS -> {
+                            currentScreen = AppScreen.SECURITY_CENTER
+                        }
                         currentScreen != AppScreen.BROWSER -> currentScreen = AppScreen.BROWSER
                         else -> browserViewModel.goBack()
                     }
@@ -323,7 +423,22 @@ class MainActivity : ComponentActivity() {
                         .background(colors.bg)
                         .safeDrawingPadding(),
                 ) {
-                    if (!browserState.settings.onboardingCompleted) {
+                    if (appLocked) {
+                        AppLockScreen(
+                            lockoutSeconds = appLockManager.remainingLockoutSeconds(),
+                            errorMessage = lockError,
+                            onUnlockClick = {
+                                appLockManager.authenticate(
+                                    activity = this@MainActivity,
+                                    onSuccess = {
+                                        lockError = null
+                                        appLocked = false
+                                    },
+                                    onError = { err -> lockError = err },
+                                )
+                            },
+                        )
+                    } else if (!browserState.settings.onboardingCompleted) {
                         OnboardingScreen(
                             themeMode = themeMode,
                             accentIndex = browserState.settings.accentIndex,
@@ -356,7 +471,17 @@ class MainActivity : ComponentActivity() {
                             ) { screen ->
                                 when (screen) {
                                     AppScreen.BROWSER -> {
-                                        if (browserState.showingPage && activeTab != null) {
+                                        val warn = warningPage
+                                        if (warn != null) {
+                                            SafeBrowsingWarningScreen(
+                                                title = "Suspicious or unsafe site",
+                                                url = warn.first,
+                                                reason = warn.second,
+                                                allowBypass = true,
+                                                onBackToSafety = browserViewModel::dismissWarningBackToSafety,
+                                                onProceedAnyway = { browserViewModel.navigateActiveTab(warn.first, bypassWarning = true) },
+                                            )
+                                        } else if (browserState.showingPage && activeTab != null) {
                                             val sharedMod = with(this@SharedTransitionLayout) {
                                                 Modifier.sharedBounds(
                                                     sharedContentState = rememberSharedContentState(key = "tab-${activeTab.tabId}"),
@@ -384,7 +509,7 @@ class MainActivity : ComponentActivity() {
                                                     browserViewModel.toggleDesktopSite()
                                                     toastMsg = (if (activeTab.desktopMode) "Mobile site" else "Desktop site") to PrototypeIcons.Globe
                                                 },
-                                                onSharePage = { shareUrl(activeTab.url, activeTab.title) },
+                                                onSharePage = { shareText(activeTab.url, activeTab.title) },
                                                 onPrintPage = printWebView,
                                                 onAddToHomeScreen = {
                                                     if (ShortcutManagerCompat.isRequestPinShortcutSupported(this@MainActivity)) {
@@ -403,7 +528,7 @@ class MainActivity : ComponentActivity() {
                                                         toastMsg = "Pinned shortcuts not supported by launcher" to PrototypeIcons.Globe
                                                     }
                                                 },
-                                                onConnectionInfoClick = {},
+                                                onConnectionInfoClick = { connectionSheetVisible = true },
                                                 onToolbarVisibilityChanged = { toolbarVisible = it },
                                                 onUrlCommitted = browserViewModel::onUrlCommitted,
                                                 onProgressChanged = browserViewModel::onProgressChanged,
@@ -460,6 +585,32 @@ class MainActivity : ComponentActivity() {
                                                         }
                                                     }
                                                 },
+                                                onPermissionRequest = { origin, permType, onDecision ->
+                                                    scope.launch {
+                                                        val saved = browserViewModel.checkSavedPermission(origin, permType)
+                                                        when (saved) {
+                                                            SitePermissionGrant.ALLOW -> {
+                                                                activeSensorBadge = "$permType in use"
+                                                                onDecision(true)
+                                                            }
+                                                            SitePermissionGrant.DENY -> onDecision(false)
+                                                            SitePermissionGrant.ASK -> {
+                                                                activePermissionPrompt = PermissionPromptRequest(
+                                                                    origin = origin,
+                                                                    permissionType = permType,
+                                                                    onDecision = { allow, remember ->
+                                                                        if (allow) activeSensorBadge = "$permType in use"
+                                                                        if (remember) browserViewModel.saveSitePermission(origin, permType, allow)
+                                                                        onDecision(allow)
+                                                                    },
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onSafeBrowsingWarning = { badUrl, reason ->
+                                                    browserViewModel.showWarningPage(badUrl, reason)
+                                                },
                                                 onEnterFullscreen = { view, cb ->
                                                     fullscreenView = view
                                                     fullscreenCallback = cb
@@ -476,9 +627,7 @@ class MainActivity : ComponentActivity() {
                                                 uiState = homeState,
                                                 settings = browserState.settings,
                                                 onToggleTheme = homeViewModel::toggleTheme,
-                                                onAvatarClick = {
-                                                    toastMsg = "Profile & Settings coming in M6" to PrototypeIcons.Gear
-                                                },
+                                                onAvatarClick = { currentScreen = AppScreen.SECURITY_CENTER },
                                                 onSubmitQuery = browserViewModel::submitQueryOrUrl,
                                                 onVoiceSearchClick = {
                                                     val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -513,7 +662,19 @@ class MainActivity : ComponentActivity() {
                                             showIncognitoBanner = !browserState.settings.incognitoBannerDismissed,
                                             hasUndoAvailable = browserState.hasUndoClose,
                                             onDismissIncognitoBanner = browserViewModel::dismissIncognitoBanner,
-                                            onSelectMode = browserViewModel::setIncognitoMode,
+                                            onSelectMode = { inc ->
+                                                if (inc && browserState.settings.lockIncognito && browserState.settings.appLockEnabled) {
+                                                    appLockManager.authenticate(
+                                                        activity = this@MainActivity,
+                                                        title = "Unlock Incognito",
+                                                        subtitle = "Authenticate to view incognito tabs",
+                                                        onSuccess = { browserViewModel.setIncognitoMode(true) },
+                                                        onError = { err -> toastMsg = err to PrototypeIcons.Lock },
+                                                    )
+                                                } else {
+                                                    browserViewModel.setIncognitoMode(inc)
+                                                }
+                                            },
                                             onSelectTab = { id ->
                                                 browserViewModel.openTab(id)
                                                 currentScreen = AppScreen.BROWSER
@@ -524,7 +685,7 @@ class MainActivity : ComponentActivity() {
                                             onDuplicateTab = browserViewModel::duplicateTab,
                                             onShareTab = { tab ->
                                                 val urlToShare = if (tab.isHome) "https://prototype.browser" else tab.url
-                                                shareUrl(urlToShare, tab.title)
+                                                shareText(urlToShare, tab.title)
                                             },
                                             onReorderTabs = browserViewModel::reorderTabs,
                                             onNewTab = { incognito ->
@@ -566,12 +727,63 @@ class MainActivity : ComponentActivity() {
                                             onBack = { currentScreen = AppScreen.BROWSER },
                                         )
                                     }
+
+                                    AppScreen.SECURITY_CENTER -> {
+                                        SecurityCenterScreen(
+                                            uiState = securityState,
+                                            onRunCheckup = securityViewModel::runCheckup,
+                                            onApplyFix = securityViewModel::applyOneTapFix,
+                                            onOpenVault = { navigateProtected(AppScreen.VAULT, browserState.settings.lockVault) },
+                                            onOpenPermissions = { currentScreen = AppScreen.PERMISSIONS },
+                                            onClearLogs = {
+                                                securityViewModel.clearLogs()
+                                                toastMsg = "Security log cleared" to PrototypeIcons.Check
+                                            },
+                                            onExportLogs = {
+                                                val txt = securityViewModel.exportLogsText()
+                                                if (txt.isBlank()) {
+                                                    toastMsg = "Security log is empty" to PrototypeIcons.Shield
+                                                } else {
+                                                    shareText(txt, "Prototype 7-day Security Log")
+                                                }
+                                            },
+                                            onBack = { currentScreen = AppScreen.BROWSER },
+                                        )
+                                    }
+
+                                    AppScreen.VAULT -> {
+                                        VaultScreen(
+                                            credentials = vaultCredentials,
+                                            breachCheckOptIn = browserState.settings.breachCheckOptIn,
+                                            decryptPassword = vaultViewModel::decryptPassword,
+                                            onSaveCredential = vaultViewModel::saveCredential,
+                                            onDeleteCredential = vaultViewModel::deleteCredential,
+                                            onBreachCheck = vaultViewModel::checkPasswordBreachedKAnonymity,
+                                            onBack = { currentScreen = AppScreen.SECURITY_CENTER },
+                                        )
+                                    }
+
+                                    AppScreen.PERMISSIONS -> {
+                                        SitePermissionsScreen(
+                                            permissions = permissionsList,
+                                            onRevokeOrigin = { origin ->
+                                                scope.launch { browserViewModel.permissionFirewall.clearOrigin(origin) }
+                                            },
+                                            onClearAll = {
+                                                scope.launch { browserViewModel.permissionFirewall.clearAll() }
+                                            },
+                                            onBack = { currentScreen = AppScreen.SECURITY_CENTER },
+                                        )
+                                    }
                                 }
                             }
                         }
 
                         FloatingNavBar(
-                            visible = fullscreenView == null && currentScreen == AppScreen.BROWSER && (!browserState.showingPage || toolbarVisible),
+                            visible = fullscreenView == null &&
+                                warningPage == null &&
+                                currentScreen == AppScreen.BROWSER &&
+                                (!browserState.showingPage || toolbarVisible),
                             canGoBack = browserState.showingPage,
                             canGoForward = browserState.showingPage && (activeTab?.canGoForward == true),
                             isOnHome = !browserState.showingPage,
@@ -590,6 +802,61 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
 
+                        activeSensorBadge?.let { sensorLabel ->
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 64.dp, end = 16.dp),
+                                shape = RoundedCornerShape(PrototypeRadii.pill),
+                                color = colors.danger,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    PrototypeIcon(
+                                        iconRes = PrototypeIcons.Shield,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        size = 14.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = sensorLabel,
+                                        style = PrototypeTheme.typography.caption,
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (activeTab != null) {
+                            val host = DomainUtils.extractHost(activeTab.url)
+                            var allowlisted by remember(activeTab.url, connectionSheetVisible) {
+                                mutableStateOf(browserViewModel.blocklistEngine.isSiteAllowlisted(host))
+                            }
+                            ConnectionInfoSheet(
+                                visible = connectionSheetVisible,
+                                url = activeTab.url,
+                                isSecure = activeTab.sslDetails?.isSecure ?: activeTab.url.startsWith("https://"),
+                                issuer = activeTab.sslDetails?.issuer.orEmpty(),
+                                validFrom = activeTab.sslDetails?.validFrom.orEmpty(),
+                                validUntil = activeTab.sslDetails?.validUntil.orEmpty(),
+                                isSiteAllowlisted = allowlisted,
+                                onToggleAllowlist = { allow ->
+                                    if (!host.isNullOrBlank()) {
+                                        if (allow) {
+                                            browserViewModel.blocklistEngine.allowSite(host)
+                                        } else {
+                                            browserViewModel.blocklistEngine.removeAllowSite(host)
+                                        }
+                                        allowlisted = allow
+                                    }
+                                },
+                                onDismiss = { connectionSheetVisible = false },
+                            )
+                        }
+
                         MenuBottomSheet(
                             visible = menuVisible,
                             themeMode = themeMode,
@@ -607,99 +874,104 @@ class MainActivity : ComponentActivity() {
                                         browserViewModel.openNewTab(incognito = true)
                                         currentScreen = AppScreen.BROWSER
                                     }
-                                    MenuAction.BOOKMARKS -> currentScreen = AppScreen.BOOKMARKS
+                                    MenuAction.BOOKMARKS -> navigateProtected(AppScreen.BOOKMARKS, browserState.settings.lockBookmarks)
                                     MenuAction.HISTORY -> currentScreen = AppScreen.HISTORY
                                     MenuAction.SHARE -> {
                                         val url = activeTab?.takeIf { !it.isHome }?.url ?: "https://prototype.browser"
                                         val title = activeTab?.title ?: "Prototype"
-                                        shareUrl(url, title)
+                                        shareText(url, title)
                                     }
                                     MenuAction.DOWNLOAD_ANYTHING -> toastMsg = "Download Anything coming in M5" to PrototypeIcons.Dl
                                     MenuAction.DOWNLOADS -> toastMsg = "Downloads coming in M5" to PrototypeIcons.Dl
-                                    MenuAction.SETTINGS -> toastMsg = "Settings coming in M6" to PrototypeIcons.Gear
+                                    MenuAction.SETTINGS -> currentScreen = AppScreen.SECURITY_CENTER
                                     MenuAction.FUMUX -> toastMsg = "Fumux coming in M7" to PrototypeIcons.Term
                                     MenuAction.FIRE_BUTTON -> fireModalVisible = true
                                 }
                             },
                             onDismiss = { menuVisible = false },
                         )
-                    }
 
-                    FireButtonModal(
-                        visible = fireModalVisible,
-                        onDismiss = { fireModalVisible = false },
-                        onConfirmBurn = { selection ->
-                            browserViewModel.burnData(selection) {
-                                fireModalVisible = false
-                                currentScreen = AppScreen.BROWSER
-                                toastMsg = "Data cleared" to PrototypeIcons.Check
-                            }
-                        },
-                    )
+                        FireButtonModal(
+                            visible = fireModalVisible,
+                            onDismiss = { fireModalVisible = false },
+                            onConfirmBurn = { selection ->
+                                browserViewModel.burnData(selection) {
+                                    fireModalVisible = false
+                                    currentScreen = AppScreen.BROWSER
+                                    toastMsg = "Data cleared" to PrototypeIcons.Check
+                                }
+                            },
+                        )
 
-                    fullscreenView?.let { customView ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black),
-                        ) {
-                            AndroidView(
-                                factory = { ctx ->
-                                    FrameLayout(ctx).apply {
-                                        (customView.parent as? ViewGroup)?.removeView(customView)
-                                        addView(customView)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
-
-                    WebDialogHost(
-                        request = activeWebDialog,
-                        onBlockFurtherDialogs = {
-                            val origin = when (val r = activeWebDialog) {
-                                is WebDialogRequest.JsAlert -> r.url
-                                is WebDialogRequest.JsConfirm -> r.url
-                                is WebDialogRequest.JsPrompt -> r.url
-                                else -> ""
-                            }
-                            if (origin.isNotEmpty()) blockedDialogOrigins[origin] = true
-                        },
-                        onLaunchExternalIntent = { externalIntent ->
-                            runCatching { startActivity(externalIntent) }
-                                .onFailure { toastMsg = "No app found to handle link" to PrototypeIcons.Globe }
-                        },
-                        onDismiss = { activeWebDialog = null },
-                    )
-
-                    if (bgTabId != null) {
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(horizontal = 20.dp, vertical = 100.dp)
-                                .fillMaxWidth(),
-                            shape = RoundedCornerShape(PrototypeRadii.pill),
-                            color = colors.text1,
-                            shadowElevation = 8.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                        fullscreenView?.let { customView ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black),
                             ) {
-                                Text(text = "Opened in new tab", style = PrototypeTheme.typography.body, color = colors.bg)
-                                Text(
-                                    text = "Switch",
-                                    style = PrototypeTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.accent,
-                                    modifier = Modifier
-                                        .clickable {
-                                            browserViewModel.switchToBackgroundOpenedTab()
-                                            currentScreen = AppScreen.BROWSER
+                                AndroidView(
+                                    factory = { ctx ->
+                                        FrameLayout(ctx).apply {
+                                            (customView.parent as? ViewGroup)?.removeView(customView)
+                                            addView(customView)
                                         }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
                                 )
+                            }
+                        }
+
+                        SitePermissionPromptDialog(
+                            request = activePermissionPrompt,
+                            onDismiss = { activePermissionPrompt = null },
+                        )
+
+                        WebDialogHost(
+                            request = activeWebDialog,
+                            onBlockFurtherDialogs = {
+                                val origin = when (val r = activeWebDialog) {
+                                    is WebDialogRequest.JsAlert -> r.url
+                                    is WebDialogRequest.JsConfirm -> r.url
+                                    is WebDialogRequest.JsPrompt -> r.url
+                                    else -> ""
+                                }
+                                if (origin.isNotEmpty()) blockedDialogOrigins[origin] = true
+                            },
+                            onLaunchExternalIntent = { externalIntent ->
+                                runCatching { startActivity(externalIntent) }
+                                    .onFailure { toastMsg = "No app found to handle link" to PrototypeIcons.Globe }
+                            },
+                            onDismiss = { activeWebDialog = null },
+                        )
+
+                        if (bgTabId != null) {
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 20.dp, vertical = 100.dp)
+                                    .fillMaxWidth(),
+                                shape = RoundedCornerShape(PrototypeRadii.pill),
+                                color = colors.text1,
+                                shadowElevation = 8.dp,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(text = "Opened in new tab", style = PrototypeTheme.typography.body, color = colors.bg)
+                                    Text(
+                                        text = "Switch",
+                                        style = PrototypeTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.accent,
+                                        modifier = Modifier
+                                            .clickable {
+                                                browserViewModel.switchToBackgroundOpenedTab()
+                                                currentScreen = AppScreen.BROWSER
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
                             }
                         }
                     }

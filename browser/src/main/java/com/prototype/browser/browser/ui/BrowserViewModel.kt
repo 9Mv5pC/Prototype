@@ -23,6 +23,11 @@ import com.prototype.browser.privacy.DomainUtils
 import com.prototype.browser.privacy.FireClearSelection
 import com.prototype.browser.privacy.FireDataCleaner
 import com.prototype.browser.privacy.PrivacyWebInterceptor
+import com.prototype.browser.privacy.TrackerBlocklistEngine
+import com.prototype.browser.security.AppLockManager
+import com.prototype.browser.security.HomographDetector
+import com.prototype.browser.security.PermissionFirewall
+import com.prototype.browser.security.SitePermissionGrant
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +59,9 @@ data class BrowserUiState(
 class BrowserViewModel @Inject constructor(
     val tabRepository: TabRepository,
     val privacyInterceptor: PrivacyWebInterceptor,
+    val blocklistEngine: TrackerBlocklistEngine,
+    val permissionFirewall: PermissionFirewall,
+    val appLockManager: AppLockManager,
     private val fireDataCleaner: FireDataCleaner,
     private val settingsDataStore: SettingsDataStore,
     private val historyDao: HistoryDao,
@@ -63,6 +71,9 @@ class BrowserViewModel @Inject constructor(
     private val _showingPage = MutableStateFlow(false)
     private val _backgroundOpenedTabId = MutableStateFlow<String?>(null)
     val backgroundOpenedTabId: StateFlow<String?> = _backgroundOpenedTabId.asStateFlow()
+
+    private val _warningPage = MutableStateFlow<Pair<String, String>?>(null)
+    val warningPage: StateFlow<Pair<String, String>?> = _warningPage.asStateFlow()
 
     private var currentWebViewRef: WeakReference<WebView>? = null
     private var undoTimerActive = false
@@ -155,11 +166,20 @@ class BrowserViewModel @Inject constructor(
         navigateActiveTab(targetUrl)
     }
 
-    fun navigateActiveTab(url: String) {
+    fun navigateActiveTab(url: String, bypassWarning: Boolean = false) {
         if (url == "prototype://home") {
             _showingPage.value = false
+            _warningPage.value = null
             return
         }
+        if (!bypassWarning) {
+            val homograph = HomographDetector.inspect(url)
+            if (homograph.isSuspicious) {
+                _warningPage.value = url to (homograph.reason ?: "Suspicious look-alike domain detected.")
+                return
+            }
+        }
+        _warningPage.value = null
         val active = tabRepository.activeTab() ?: tabRepository.createTab(url = url)
         tabRepository.updateTab(active.tabId) {
             it.copy(
@@ -173,7 +193,30 @@ class BrowserViewModel @Inject constructor(
         }
         _showingPage.value = true
         currentWebViewRef?.get()?.let { wv ->
-            if (wv.url != url) wv.loadUrl(url)
+            if (wv.url != url) wv.loadUrl(url, mapOf("Sec-GPC" to "1"))
+        }
+    }
+
+    fun showWarningPage(url: String, reason: String) {
+        _warningPage.value = url to reason
+    }
+
+    fun dismissWarningBackToSafety() {
+        _warningPage.value = null
+        _showingPage.value = false
+    }
+
+    suspend fun checkSavedPermission(origin: String, permissionType: String): SitePermissionGrant {
+        return permissionFirewall.getSavedGrant(origin, permissionType)
+    }
+
+    fun saveSitePermission(origin: String, permissionType: String, allow: Boolean) {
+        viewModelScope.launch {
+            permissionFirewall.saveGrant(
+                origin = origin,
+                permissionType = permissionType,
+                grant = if (allow) SitePermissionGrant.ALLOW else SitePermissionGrant.DENY,
+            )
         }
     }
 

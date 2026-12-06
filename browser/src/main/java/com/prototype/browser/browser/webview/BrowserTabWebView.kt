@@ -62,6 +62,8 @@ fun createOrReuseBrowserWebView(
     onLinkLongPress: (url: String, isImage: Boolean) -> Unit,
     onShowFileChooser: (callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams?) -> Boolean,
     onWebDialogRequest: (WebDialogRequest) -> Unit,
+    onPermissionRequest: (origin: String, permissionType: String, onDecision: (Boolean) -> Unit) -> Unit,
+    onSafeBrowsingWarning: (url: String, reason: String) -> Unit,
     onEnterFullscreen: (view: View, callback: WebChromeClient.CustomViewCallback) -> Unit,
     onExitFullscreen: () -> Unit,
 ): WebView {
@@ -134,6 +136,10 @@ fun createOrReuseBrowserWebView(
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             val committed = url ?: return
+            view.evaluateJavascript(
+                "try{Object.defineProperty(navigator,'globalPrivacyControl',{value:true,configurable:true});}catch(e){}",
+                null,
+            )
             val secState = when {
                 committed.startsWith("https://", ignoreCase = true) -> TabSecurityState.SECURE
                 committed.startsWith("http://", ignoreCase = true) -> TabSecurityState.NOT_SECURE
@@ -252,16 +258,7 @@ fun createOrReuseBrowserWebView(
             }
             val badUrl = request.url?.toString() ?: tab.url
             interceptor?.onSafeBrowsingThreat(badUrl, threatType)
-            onError(
-                tab.tabId,
-                BrowserErrorInfo(
-                    errorCode = threatType,
-                    title = "Deceptive or unsafe site blocked",
-                    description = "Safe Browsing flagged $badUrl as potentially harmful.",
-                    failingUrl = badUrl,
-                    isSslError = true,
-                ),
-            )
+            onSafeBrowsingWarning(badUrl, "Safe Browsing flagged this page (threat code $threatType).")
         }
     }
 
@@ -355,11 +352,26 @@ fun createOrReuseBrowserWebView(
         }
 
         override fun onPermissionRequest(request: PermissionRequest?) {
-            request?.deny()
+            val req = request ?: return
+            val origin = req.origin?.toString().orEmpty()
+            val label = req.resources.joinToString(", ") {
+                when (it) {
+                    PermissionRequest.RESOURCE_VIDEO_CAPTURE -> "Camera"
+                    PermissionRequest.RESOURCE_AUDIO_CAPTURE -> "Microphone"
+                    else -> it.substringAfterLast('.')
+                }
+            }.ifBlank { "Device permission" }
+            onPermissionRequest(origin, label) { allow ->
+                if (allow) req.grant(req.resources) else req.deny()
+            }
         }
 
         override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
-            callback?.invoke(origin, false, false)
+            val org = origin.orEmpty()
+            val cb = callback ?: return
+            onPermissionRequest(org, "Location") { allow ->
+                cb.invoke(org, allow, false)
+            }
         }
     }
 
@@ -368,10 +380,10 @@ fun createOrReuseBrowserWebView(
         if (restoredBundle != null) {
             webView.restoreState(restoredBundle)
         } else if (!tab.isHome) {
-            webView.loadUrl(tab.url)
+            webView.loadUrl(tab.url, mapOf("Sec-GPC" to "1"))
         }
     } else if (!tab.isHome && webView.url == null && !tab.isLoading) {
-        webView.loadUrl(tab.url)
+        webView.loadUrl(tab.url, mapOf("Sec-GPC" to "1"))
     }
 
     return webView
@@ -445,6 +457,8 @@ fun BrowserWebViewContainer(
     onLinkLongPress: (url: String, isImage: Boolean) -> Unit,
     onShowFileChooser: (callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams?) -> Boolean,
     onWebDialogRequest: (WebDialogRequest) -> Unit,
+    onPermissionRequest: (origin: String, permissionType: String, onDecision: (Boolean) -> Unit) -> Unit,
+    onSafeBrowsingWarning: (url: String, reason: String) -> Unit,
     onEnterFullscreen: (view: View, callback: WebChromeClient.CustomViewCallback) -> Unit,
     onExitFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
@@ -470,6 +484,8 @@ fun BrowserWebViewContainer(
             onLinkLongPress = onLinkLongPress,
             onShowFileChooser = onShowFileChooser,
             onWebDialogRequest = onWebDialogRequest,
+            onPermissionRequest = onPermissionRequest,
+            onSafeBrowsingWarning = onSafeBrowsingWarning,
             onEnterFullscreen = onEnterFullscreen,
             onExitFullscreen = onExitFullscreen,
         )
