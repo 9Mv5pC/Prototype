@@ -1,53 +1,42 @@
 package com.prototype.browser
 
+import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Image
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.prototype.browser.browser.home.FloatingNavBar
+import com.prototype.browser.browser.home.HomeScreen
+import com.prototype.browser.browser.home.HomeViewModel
 import com.prototype.browser.browser.ui.BrowserViewModel
 import com.prototype.browser.browser.ui.PageViewScreen
-import com.prototype.browser.core.ui.components.PrototypeIcon
 import com.prototype.browser.core.ui.components.PrototypeIcons
-import com.prototype.browser.core.ui.theme.PrototypeRadii
-import com.prototype.browser.core.ui.theme.PrototypeSizes
+import com.prototype.browser.core.ui.components.PrototypeToastBanner
 import com.prototype.browser.core.ui.theme.PrototypeTheme
 import com.prototype.browser.core.ui.theme.ThemeMode
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -59,9 +48,32 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val browserViewModel: BrowserViewModel = hiltViewModel()
-            val state by browserViewModel.uiState.collectAsStateWithLifecycle()
+            val homeViewModel: HomeViewModel = hiltViewModel()
+            val browserState by browserViewModel.uiState.collectAsStateWithLifecycle()
+            val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
 
-            val themeMode = when (state.settings.themeMode) {
+            var toastMsg by remember { mutableStateOf<Pair<String, Int>?>(null) }
+            LaunchedEffect(toastMsg) {
+                if (toastMsg != null) {
+                    delay(2400)
+                    toastMsg = null
+                }
+            }
+
+            val voiceLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                if (result.resultCode == Activity.RESULT_OK) {
+                    val spoken = result.data
+                        ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                        ?.firstOrNull()
+                    if (!spoken.isNullOrBlank()) {
+                        browserViewModel.submitQueryOrUrl(spoken)
+                    }
+                }
+            }
+
+            val themeMode = when (browserState.settings.themeMode) {
                 "LIGHT" -> ThemeMode.LIGHT
                 "DARK" -> ThemeMode.DARK
                 else -> ThemeMode.SYSTEM
@@ -69,11 +81,11 @@ class MainActivity : ComponentActivity() {
 
             PrototypeTheme(
                 themeMode = themeMode,
-                accentIndex = state.settings.accentIndex,
-                fontScale = state.settings.fontScale,
+                accentIndex = browserState.settings.accentIndex,
+                fontScale = browserState.settings.fontScale,
             ) {
                 val colors = PrototypeTheme.colors
-                BackHandler(enabled = state.showingPage) {
+                BackHandler(enabled = browserState.showingPage) {
                     browserViewModel.goBack()
                 }
 
@@ -83,12 +95,12 @@ class MainActivity : ComponentActivity() {
                         .background(colors.bg)
                         .safeDrawingPadding(),
                 ) {
-                    val activeTab = state.activeTab
-                    if (state.showingPage && activeTab != null) {
+                    val activeTab = browserState.activeTab
+                    if (browserState.showingPage && activeTab != null) {
                         PageViewScreen(
                             tab = activeTab,
                             tabRepository = browserViewModel.tabRepository,
-                            settings = state.settings,
+                            settings = browserState.settings,
                             interceptor = null,
                             onWebViewReady = browserViewModel::attachWebView,
                             onSubmitUrl = browserViewModel::submitQueryOrUrl,
@@ -109,72 +121,66 @@ class MainActivity : ComponentActivity() {
                             onDownloadRequested = { _, _, _ -> },
                         )
                     } else {
-                        // M1 minimal themed Home with live omnibar until M2 builds full Home
-                        var query by remember { mutableStateOf("") }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 20.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Image(
-                                    painter = painterResource(id = PrototypeIcons.Logo),
-                                    contentDescription = stringResource(id = R.string.app_name),
-                                    modifier = Modifier.size(34.dp),
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = stringResource(id = R.string.app_name),
-                                    style = PrototypeTheme.typography.h1,
-                                    color = colors.text1,
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(20.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(PrototypeSizes.searchBarHeight)
-                                    .clip(RoundedCornerShape(PrototypeRadii.r28))
-                                    .background(colors.surface1)
-                                    .padding(horizontal = 18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                PrototypeIcon(
-                                    iconRes = PrototypeIcons.Search,
-                                    contentDescription = null,
-                                    tint = colors.text2,
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Box(modifier = Modifier.weight(1f)) {
-                                    if (query.isEmpty()) {
-                                        Text(
-                                            text = "Search or enter address",
-                                            style = PrototypeTheme.typography.body,
-                                            color = colors.text3,
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = query,
-                                        onValueChange = { query = it },
-                                        singleLine = true,
-                                        textStyle = PrototypeTheme.typography.body.copy(color = colors.text1),
-                                        cursorBrush = SolidColor(colors.accent),
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                        keyboardActions = KeyboardActions(
-                                            onSearch = {
-                                                val submitted = query
-                                                query = ""
-                                                browserViewModel.submitQueryOrUrl(submitted)
-                                            },
-                                        ),
-                                        modifier = Modifier.fillMaxWidth(),
+                        HomeScreen(
+                            uiState = homeState,
+                            settings = browserState.settings,
+                            onToggleTheme = homeViewModel::toggleTheme,
+                            onAvatarClick = {
+                                toastMsg = "Profile & Settings coming in M6" to PrototypeIcons.Gear
+                            },
+                            onSubmitQuery = browserViewModel::submitQueryOrUrl,
+                            onVoiceSearchClick = {
+                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(
+                                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
                                     )
                                 }
-                            }
-                        }
+                                if (intent.resolveActivity(packageManager) != null) {
+                                    voiceLauncher.launch(intent)
+                                } else {
+                                    toastMsg = "Speech recognizer not available on device" to PrototypeIcons.Mic
+                                }
+                            },
+                            onOpenDownloadAnything = {
+                                toastMsg = "Download Anything coming in M5" to PrototypeIcons.Dl
+                            },
+                            onOpenTab = browserViewModel::openTab,
+                            onAddShortcut = homeViewModel::addShortcut,
+                            onRemoveShortcut = homeViewModel::removeShortcut,
+                        )
                     }
+
+                    FloatingNavBar(
+                        visible = true,
+                        canGoBack = browserState.showingPage,
+                        canGoForward = browserState.showingPage && (activeTab?.canGoForward == true),
+                        isOnHome = !browserState.showingPage,
+                        tabCount = browserState.activeTabCountForMode,
+                        onBack = { browserViewModel.goBack() },
+                        onForward = { browserViewModel.goForward() },
+                        onHome = {
+                            if (browserState.showingPage) {
+                                browserViewModel.returnHome()
+                            } else {
+                                toastMsg = "You are on Home" to PrototypeIcons.Home
+                            }
+                        },
+                        onTabs = { toastMsg = "Tab switcher coming in M3" to PrototypeIcons.Tabs },
+                        onMenu = { toastMsg = "Menu sheet coming in M3" to PrototypeIcons.Menu },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+
+                    PrototypeToastBanner(
+                        visible = toastMsg != null,
+                        message = toastMsg?.first.orEmpty(),
+                        iconRes = toastMsg?.second ?: PrototypeIcons.Globe,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(
+                                bottom = if (browserState.settings.addressBarBottom && browserState.showingPage) 176.dp else 100.dp,
+                            ),
+                    )
                 }
             }
         }
