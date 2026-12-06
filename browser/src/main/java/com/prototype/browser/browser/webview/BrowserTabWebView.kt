@@ -8,6 +8,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Message
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
@@ -70,6 +71,10 @@ fun createOrReuseBrowserWebView(
     onScrollChanged: (deltaY: Int, scrollY: Int) -> Unit,
     onDownloadRequested: (url: String, contentDisposition: String?, mimeType: String?) -> Unit,
     onLinkLongPress: (url: String, isImage: Boolean) -> Unit,
+    onShowFileChooser: (callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams?) -> Boolean,
+    onWebDialogRequest: (WebDialogRequest) -> Unit,
+    onEnterFullscreen: (view: View, callback: WebChromeClient.CustomViewCallback) -> Unit,
+    onExitFullscreen: () -> Unit,
 ): WebView {
     val existing = tabRepository.getCachedWebView(tab.tabId)
     val webView = existing ?: WebView(context).apply {
@@ -235,6 +240,15 @@ fun createOrReuseBrowserWebView(
             )
         }
 
+        override fun onReceivedHttpAuthRequest(
+            view: WebView,
+            handler: HttpAuthHandler,
+            host: String,
+            realm: String,
+        ) {
+            onWebDialogRequest(WebDialogRequest.HttpAuth(host = host, realm = realm, handler = handler))
+        }
+
         override fun onSafeBrowsingHit(
             view: WebView,
             request: WebResourceRequest,
@@ -299,13 +313,40 @@ fun createOrReuseBrowserWebView(
             return true
         }
 
+        override fun onShowFileChooser(
+            webView: WebView?,
+            filePathCallback: ValueCallback<Array<Uri>>?,
+            fileChooserParams: FileChooserParams?,
+        ): Boolean {
+            val cb = filePathCallback ?: return false
+            return onShowFileChooser(cb, fileChooserParams)
+        }
+
+        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+            if (view != null && callback != null) {
+                onEnterFullscreen(view, callback)
+            }
+        }
+
+        override fun onHideCustomView() {
+            onExitFullscreen()
+        }
+
         override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-            result?.cancel()
+            val res = result ?: return false
+            onWebDialogRequest(WebDialogRequest.JsAlert(url.orEmpty(), message.orEmpty(), res, false))
             return true
         }
 
         override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-            result?.cancel()
+            val res = result ?: return false
+            onWebDialogRequest(WebDialogRequest.JsConfirm(url.orEmpty(), message.orEmpty(), res, false))
+            return true
+        }
+
+        override fun onJsBeforeUnload(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+            val res = result ?: return false
+            onWebDialogRequest(WebDialogRequest.JsConfirm(url.orEmpty(), message ?: "Leave this page?", res, false))
             return true
         }
 
@@ -316,7 +357,8 @@ fun createOrReuseBrowserWebView(
             defaultValue: String?,
             result: JsPromptResult?,
         ): Boolean {
-            result?.cancel()
+            val res = result ?: return false
+            onWebDialogRequest(WebDialogRequest.JsPrompt(url.orEmpty(), message.orEmpty(), defaultValue.orEmpty(), res, false))
             return true
         }
 
@@ -409,6 +451,10 @@ fun BrowserWebViewContainer(
     onScrollChanged: (deltaY: Int, scrollY: Int) -> Unit,
     onDownloadRequested: (url: String, contentDisposition: String?, mimeType: String?) -> Unit,
     onLinkLongPress: (url: String, isImage: Boolean) -> Unit,
+    onShowFileChooser: (callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams?) -> Boolean,
+    onWebDialogRequest: (WebDialogRequest) -> Unit,
+    onEnterFullscreen: (view: View, callback: WebChromeClient.CustomViewCallback) -> Unit,
+    onExitFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -430,6 +476,10 @@ fun BrowserWebViewContainer(
             onScrollChanged = onScrollChanged,
             onDownloadRequested = onDownloadRequested,
             onLinkLongPress = onLinkLongPress,
+            onShowFileChooser = onShowFileChooser,
+            onWebDialogRequest = onWebDialogRequest,
+            onEnterFullscreen = onEnterFullscreen,
+            onExitFullscreen = onExitFullscreen,
         )
     }
 

@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">Prototype</string>
     <string name="terminal_name">Fumux</string>
+    <string name="shortcut_new_tab">New tab</string>
+    <string name="shortcut_new_incognito">New incognito tab</string>
+    <string name="search_selection_label">Search in Prototype</string>
 </resources>

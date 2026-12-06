@@ -268,6 +268,18 @@ class BrowserViewModel @Inject constructor(
         }
     }
 
+    fun setAppLockEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.update { it.copy(appLockEnabled = enabled) }
+        }
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch {
+            settingsDataStore.update { it.copy(onboardingCompleted = true) }
+        }
+    }
+
     fun returnHome() {
         _showingPage.value = false
     }

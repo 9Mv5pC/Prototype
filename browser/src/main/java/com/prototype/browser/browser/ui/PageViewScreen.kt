@@ -1,7 +1,12 @@
 package com.prototype.browser.browser.ui
 
 import android.graphics.Bitmap
+import android.net.Uri
+import android.view.View
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebView
+import com.prototype.browser.browser.webview.WebDialogRequest
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -82,6 +87,8 @@ fun PageViewScreen(
     onToggleBookmark: () -> Unit,
     onToggleDesktopSite: () -> Unit,
     onSharePage: () -> Unit,
+    onPrintPage: (WebView) -> Unit,
+    onAddToHomeScreen: () -> Unit,
     onConnectionInfoClick: () -> Unit,
     onToolbarVisibilityChanged: (Boolean) -> Unit,
     onUrlCommitted: (tabId: String, url: String, title: String, isIncognito: Boolean) -> Unit,
@@ -93,6 +100,10 @@ fun PageViewScreen(
     onOpenNewTab: (url: String, parentTabId: String, incognito: Boolean, select: Boolean) -> Unit,
     onExternalScheme: (url: String) -> Unit,
     onDownloadRequested: (url: String, contentDisposition: String?, mimeType: String?) -> Unit,
+    onShowFileChooser: (callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams?) -> Boolean,
+    onWebDialogRequest: (WebDialogRequest) -> Unit,
+    onEnterFullscreen: (view: View, callback: WebChromeClient.CustomViewCallback) -> Unit,
+    onExitFullscreen: () -> Unit,
     onShowToast: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -324,6 +335,20 @@ fun PageViewScreen(
                                     },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Save as PDF / Print", color = colors.text1) },
+                                    onClick = {
+                                        showPageMenu = false
+                                        webViewRef?.let(onPrintPage)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Add to Home screen", color = colors.text1) },
+                                    onClick = {
+                                        showPageMenu = false
+                                        onAddToHomeScreen()
+                                    },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Close page", color = colors.danger) },
                                     onClick = {
                                         showPageMenu = false
@@ -418,6 +443,10 @@ fun PageViewScreen(
                         onLinkLongPress = { linkUrl, isImg ->
                             longPressedLink = linkUrl to isImg
                         },
+                        onShowFileChooser = onShowFileChooser,
+                        onWebDialogRequest = onWebDialogRequest,
+                        onEnterFullscreen = onEnterFullscreen,
+                        onExitFullscreen = onExitFullscreen,
                     )
                 }
 

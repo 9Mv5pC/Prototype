@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_tab"
+        android:enabled="true"
+        android:icon="@drawable/ic_plus"
+        android:shortcutShortLabel="@string/shortcut_new_tab">
+        <intent
+            android:action="com.prototype.browser.ACTION_NEW_TAB"
+            android:targetPackage="com.prototype.browser"
+            android:targetClass="com.prototype.browser.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_incognito_tab"
+        android:enabled="true"
+        android:icon="@drawable/ic_mask"
+        android:shortcutShortLabel="@string/shortcut_new_incognito">
+        <intent
+            android:action="com.prototype.browser.ACTION_NEW_INCOGNITO_TAB"
+            android:targetPackage="com.prototype.browser"
+            android:targetClass="com.prototype.browser.MainActivity" />
+    </shortcut>
+</shortcuts>
