@@ -3,6 +3,11 @@
 -keep class net.sqlcipher.** { *; }
 -keepattributes *Annotation*
 
+# DataStore Protobuf
+-keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {
+    <fields>;
+}
+
 # Kotlin Serialization
 -keepattributes Signature, InnerClasses, EnclosingMethod
 -keepclassmembers class kotlinx.serialization.json.** { *; }
@@ -12,8 +17,17 @@
 -keep,includedescriptorclasses class com.prototype.browser.**$$serializer { *; }
 
 # Hilt & WorkManager
--keep class * extends androidx.work.Worker
--keep class * extends androidx.work.CoroutineWorker
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(...);
+}
+-keep class * extends androidx.work.Worker {
+    public <init>(...);
+}
+-keep class * extends androidx.work.CoroutineWorker {
+    public <init>(...);
+}
+-keepnames @androidx.hilt.work.HiltWorker class * extends androidx.work.ListenableWorker
+-keep class androidx.hilt.work.HiltWorkerFactory
 -keepclassmembers class * {
     @dagger.hilt.android.lifecycle.HiltViewModel <init>(...);
 }

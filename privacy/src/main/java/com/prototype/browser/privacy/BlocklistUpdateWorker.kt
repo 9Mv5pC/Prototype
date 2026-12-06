@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters
 import com.prototype.browser.data.prefs.SettingsDataStore
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -35,11 +36,17 @@ class BlocklistUpdateWorker @AssistedInject constructor(
 
         // Local bundled blocklist is active; without a signed remote endpoint, succeed cleanly without network calls.
         if (updateUrl.isBlank() || pubKeyB64.isBlank()) {
-            settingsDataStore.update { it.copy(lastBlocklistUpdatedAt = System.currentTimeMillis()) }
-            return Result.success()
+            return try {
+                settingsDataStore.update { it.copy(lastBlocklistUpdatedAt = System.currentTimeMillis()) }
+                Result.success()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                Result.retry()
+            }
         }
 
-        return runCatching {
+        return try {
             val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val prevEtag = prefs.getString(KEY_ETAG, null)
             val client = OkHttpClient.Builder().build()
@@ -51,9 +58,9 @@ class BlocklistUpdateWorker @AssistedInject constructor(
             client.newCall(reqBuilder.build()).execute().use { resp ->
                 if (resp.code == 304) {
                     settingsDataStore.update { it.copy(lastBlocklistUpdatedAt = System.currentTimeMillis()) }
-                    return@runCatching Result.success()
+                    return Result.success()
                 }
-                if (!resp.isSuccessful) return@runCatching Result.retry()
+                if (!resp.isSuccessful) return Result.retry()
                 val body = resp.body.string()
                 val newEtag = resp.header("ETag").orEmpty()
                 val sig = if (sigHeaderUrl.isNotBlank()) {
@@ -71,7 +78,11 @@ class BlocklistUpdateWorker @AssistedInject constructor(
                     Result.failure()
                 }
             }
-        }.getOrElse { Result.retry() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            Result.retry()
+        }
     }
 
     companion object {

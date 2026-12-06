@@ -355,6 +355,7 @@ class TabRepository(
         updateTab(tabId) { it.copy(savedWebViewState = bytes, scrollY = scrollY) }
         runCatching {
             webView.stopLoading()
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             webView.destroy()
         }
     }

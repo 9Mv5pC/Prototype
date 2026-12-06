@@ -237,9 +237,11 @@ class MainActivity : FragmentActivity() {
             }
 
             LaunchedEffect(browserState.settings.webViewDebugEnabled) {
-                WebView.setWebContentsDebuggingEnabled(
-                    BuildConfig.DEBUG && browserState.settings.webViewDebugEnabled,
-                )
+                if (BuildConfig.DEBUG) {
+                    WebView.setWebContentsDebuggingEnabled(
+                        browserState.settings.webViewDebugEnabled,
+                    )
+                }
             }
 
             LaunchedEffect(Unit) {
