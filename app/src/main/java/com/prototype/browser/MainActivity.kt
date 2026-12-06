@@ -116,6 +116,8 @@ import com.prototype.browser.security.VaultScreen
 import com.prototype.browser.security.VaultViewModel
 import com.prototype.browser.settings.SettingsScreen
 import com.prototype.browser.settings.SettingsViewModel
+import com.prototype.browser.terminal.FumuxScreen
+import com.prototype.browser.terminal.FumuxViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -134,6 +136,7 @@ private enum class AppScreen {
     PERMISSIONS,
     SETTINGS,
     PROFILE,
+    FUMUX,
 }
 
 @AndroidEntryPoint
@@ -186,6 +189,7 @@ class MainActivity : FragmentActivity() {
             val downloadsViewModel: DownloadsViewModel = hiltViewModel()
             val settingsViewModel: SettingsViewModel = hiltViewModel()
             val profileViewModel: ProfileViewModel = hiltViewModel()
+            val fumuxViewModel: FumuxViewModel = hiltViewModel()
 
             val browserState by browserViewModel.uiState.collectAsStateWithLifecycle()
             val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -196,6 +200,7 @@ class MainActivity : FragmentActivity() {
             val downloadTelemetry by downloadsViewModel.telemetry.collectAsStateWithLifecycle()
             val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
             val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
+            val fumuxState by fumuxViewModel.uiState.collectAsStateWithLifecycle()
             val permissionsList by browserViewModel.permissionFirewall.observeAll().collectAsStateWithLifecycle(emptyList())
             val bgTabId by browserViewModel.backgroundOpenedTabId.collectAsStateWithLifecycle()
             val warningPage by browserViewModel.warningPage.collectAsStateWithLifecycle()
@@ -235,6 +240,14 @@ class MainActivity : FragmentActivity() {
                 WebView.setWebContentsDebuggingEnabled(
                     BuildConfig.DEBUG && browserState.settings.webViewDebugEnabled,
                 )
+            }
+
+            LaunchedEffect(Unit) {
+                fumuxViewModel.closeScreenEvents.collect {
+                    if (currentScreen == AppScreen.FUMUX) {
+                        currentScreen = AppScreen.BROWSER
+                    }
+                }
             }
 
             // Reset active sensor pill when leaving page
@@ -948,7 +961,7 @@ class MainActivity : FragmentActivity() {
                                             onOpenSitePermissions = { currentScreen = AppScreen.PERMISSIONS },
                                             onOpenFireOptions = { fireModalVisible = true },
                                             onOpenDownloadAnything = { currentScreen = AppScreen.DOWNLOAD_ANYTHING },
-                                            onOpenFumux = { toastMsg = "Fumux coming in M7" to PrototypeIcons.Term },
+                                            onOpenFumux = { currentScreen = AppScreen.FUMUX },
                                             onRequestDefaultBrowser = requestDefaultBrowser,
                                             onExportSettings = { exportSettingsLauncher.launch("prototype-settings.json") },
                                             onImportSettings = { importSettingsLauncher.launch(arrayOf("application/json", "*/*")) },
@@ -1006,6 +1019,30 @@ class MainActivity : FragmentActivity() {
                                                     action()
                                                 }
                                             },
+                                            onBack = { currentScreen = AppScreen.BROWSER },
+                                        )
+                                    }
+
+                                    AppScreen.FUMUX -> {
+                                        FumuxScreen(
+                                            uiState = fumuxState,
+                                            onSelectSession = fumuxViewModel::selectSession,
+                                            onNewSession = fumuxViewModel::newSession,
+                                            onCloseSession = fumuxViewModel::closeActiveSession,
+                                            onAdjustFontSize = fumuxViewModel::adjustFontSize,
+                                            onUpdateInput = fumuxViewModel::updateInput,
+                                            onSubmitInput = fumuxViewModel::submitInput,
+                                            onCtrlC = fumuxViewModel::ctrlC,
+                                            onHistory = fumuxViewModel::navigateHistory,
+                                            onTab = fumuxViewModel::pressTab,
+                                            onEsc = fumuxViewModel::pressEsc,
+                                            onMoveCursor = fumuxViewModel::moveCursor,
+                                            onInsertSymbol = fumuxViewModel::insertSymbol,
+                                            onToggleCtrl = fumuxViewModel::toggleCtrl,
+                                            onToggleAlt = fumuxViewModel::toggleAlt,
+                                            onClearOutput = fumuxViewModel::clearOutput,
+                                            onPaste = fumuxViewModel::pasteText,
+                                            onCopyToast = { msg -> toastMsg = msg to PrototypeIcons.Check },
                                             onBack = { currentScreen = AppScreen.BROWSER },
                                         )
                                     }
@@ -1118,7 +1155,7 @@ class MainActivity : FragmentActivity() {
                                     MenuAction.DOWNLOAD_ANYTHING -> currentScreen = AppScreen.DOWNLOAD_ANYTHING
                                     MenuAction.DOWNLOADS -> navigateProtected(AppScreen.DOWNLOADS_MANAGER, browserState.settings.lockDownloads)
                                     MenuAction.SETTINGS -> currentScreen = AppScreen.SETTINGS
-                                    MenuAction.FUMUX -> toastMsg = "Fumux coming in M7" to PrototypeIcons.Term
+                                    MenuAction.FUMUX -> currentScreen = AppScreen.FUMUX
                                     MenuAction.FIRE_BUTTON -> fireModalVisible = true
                                 }
                             },
