@@ -103,4 +103,31 @@ class TabRepositoryTest {
         repo.closeTab(child.tabId)
         assertEquals(parent.tabId, repo.selectedNormalTabId.value)
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun reorderDuplicateAndCloseOthersWorkWithUndo() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val dao = FakeTabDao()
+        val repo = TabRepository(dao, dispatcher)
+        repo.restoreIfNeeded()
+        val t1 = repo.normalTabs.value.first()
+        val t2 = repo.createTab(url = "https://two.org", title = "Two")
+        val dup = repo.duplicateTab(t2.tabId)
+        assertNotNull(dup)
+        assertEquals(3, repo.normalTabs.value.size)
+
+        repo.reorderTabs(incognito = false, fromIndex = 0, toIndex = 2)
+        assertEquals(t1.tabId, repo.normalTabs.value[2].tabId)
+
+        repo.closeOtherTabs(keepTabId = t2.tabId, incognito = false)
+        assertEquals(1, repo.normalTabs.value.size)
+        assertEquals(t2.tabId, repo.normalTabs.value.first().tabId)
+
+        repo.undoLastClose()
+        assertEquals(3, repo.normalTabs.value.size)
+
+        repo.closeAllTabs(incognito = false)
+        assertEquals(0, repo.normalTabs.value.size)
+    }
 }

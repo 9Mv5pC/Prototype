@@ -1,6 +1,8 @@
 package com.prototype.browser.browser.ui
 
 import android.graphics.Bitmap
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.webkit.WebView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,14 +12,19 @@ import com.prototype.browser.browser.tabs.BrowserErrorInfo
 import com.prototype.browser.browser.tabs.BrowserTabState
 import com.prototype.browser.browser.tabs.SslDetails
 import com.prototype.browser.browser.tabs.TabRepository
+import com.prototype.browser.core.ui.theme.ThemeMode
+import com.prototype.browser.data.db.BookmarkDao
+import com.prototype.browser.data.db.BookmarkEntity
 import com.prototype.browser.data.db.HistoryDao
 import com.prototype.browser.data.db.HistoryEntryEntity
 import com.prototype.browser.data.prefs.AppSettings
 import com.prototype.browser.data.prefs.SettingsDataStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -29,9 +36,14 @@ data class BrowserUiState(
     val normalTabs: List<BrowserTabState> = emptyList(),
     val incognitoTabs: List<BrowserTabState> = emptyList(),
     val isIncognitoMode: Boolean = false,
+    val selectedNormalId: String? = null,
+    val selectedIncognitoId: String? = null,
     val activeTab: BrowserTabState? = null,
     val showingPage: Boolean = false,
     val activeTabCountForMode: Int = 1,
+    val bookmarks: List<BookmarkEntity> = emptyList(),
+    val history: List<HistoryEntryEntity> = emptyList(),
+    val hasUndoClose: Boolean = false,
 )
 
 @HiltViewModel
@@ -39,10 +51,15 @@ class BrowserViewModel @Inject constructor(
     val tabRepository: TabRepository,
     private val settingsDataStore: SettingsDataStore,
     private val historyDao: HistoryDao,
+    private val bookmarkDao: BookmarkDao,
 ) : ViewModel() {
 
     private val _showingPage = MutableStateFlow(false)
+    private val _backgroundOpenedTabId = MutableStateFlow<String?>(null)
+    val backgroundOpenedTabId: StateFlow<String?> = _backgroundOpenedTabId.asStateFlow()
+
     private var currentWebViewRef: WeakReference<WebView>? = null
+    private var undoTimerActive = false
 
     val uiState: StateFlow<BrowserUiState> = combine(
         settingsDataStore.settingsFlow,
@@ -52,6 +69,9 @@ class BrowserViewModel @Inject constructor(
         tabRepository.selectedNormalTabId,
         tabRepository.selectedIncognitoTabId,
         _showingPage,
+        bookmarkDao.observeAll(),
+        historyDao.observeRecent(limit = 300),
+        tabRepository.lastClosedUndo,
     ) { values ->
         val settings = values[0] as AppSettings
         @Suppress("UNCHECKED_CAST")
@@ -62,6 +82,12 @@ class BrowserViewModel @Inject constructor(
         val normId = values[4] as String?
         val incId = values[5] as String?
         val showingPage = values[6] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val bookmarks = values[7] as List<BookmarkEntity>
+        @Suppress("UNCHECKED_CAST")
+        val history = values[8] as List<HistoryEntryEntity>
+        @Suppress("UNCHECKED_CAST")
+        val undoList = values[9] as List<*>
 
         val activeList = if (isIncognito) incognitoTabs else normalTabs
         val selectedId = if (isIncognito) incId else normId
@@ -72,9 +98,14 @@ class BrowserViewModel @Inject constructor(
             normalTabs = normalTabs,
             incognitoTabs = incognitoTabs,
             isIncognitoMode = isIncognito,
+            selectedNormalId = normId,
+            selectedIncognitoId = incId,
             activeTab = active,
             showingPage = showingPage && active != null && !active.isHome,
             activeTabCountForMode = activeList.size,
+            bookmarks = bookmarks,
+            history = history,
+            hasUndoClose = undoList.isNotEmpty(),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -134,14 +165,107 @@ class BrowserViewModel @Inject constructor(
         _showingPage.value = tab != null && !tab.isHome
     }
 
-    fun openNewTab(url: String = "prototype://home", incognito: Boolean = false, parentTabId: String? = null) {
+    fun openNewTab(
+        url: String = "prototype://home",
+        incognito: Boolean = false,
+        parentTabId: String? = null,
+        select: Boolean = true,
+    ) {
         val tab = tabRepository.createTab(
             url = url,
             incognito = incognito,
             parentTabId = parentTabId,
-            select = true,
+            select = select,
         )
-        _showingPage.value = !tab.isHome
+        if (select) {
+            _showingPage.value = !tab.isHome
+        } else {
+            _backgroundOpenedTabId.value = tab.tabId
+            viewModelScope.launch {
+                delay(4000)
+                if (_backgroundOpenedTabId.value == tab.tabId) {
+                    _backgroundOpenedTabId.value = null
+                }
+            }
+        }
+    }
+
+    fun switchToBackgroundOpenedTab() {
+        val id = _backgroundOpenedTabId.value ?: return
+        _backgroundOpenedTabId.value = null
+        openTab(id)
+    }
+
+    fun closeTab(tabId: String) {
+        tabRepository.closeTab(tabId, onAllIncognitoClosed = ::wipeIncognitoWebStorage)
+        scheduleUndoClear()
+        val active = tabRepository.activeTab()
+        _showingPage.value = active != null && !active.isHome
+    }
+
+    fun closeAllTabs(incognito: Boolean) {
+        tabRepository.closeAllTabs(incognito, onAllIncognitoClosed = ::wipeIncognitoWebStorage)
+        scheduleUndoClear()
+        _showingPage.value = false
+    }
+
+    fun closeOtherTabs(keepTabId: String, incognito: Boolean) {
+        tabRepository.closeOtherTabs(keepTabId, incognito)
+        scheduleUndoClear()
+    }
+
+    fun duplicateTab(tabId: String) {
+        val dup = tabRepository.duplicateTab(tabId) ?: return
+        _showingPage.value = !dup.isHome
+    }
+
+    fun reorderTabs(incognito: Boolean, fromIndex: Int, toIndex: Int) {
+        tabRepository.reorderTabs(incognito, fromIndex, toIndex)
+    }
+
+    fun undoLastClose() {
+        tabRepository.undoLastClose()
+        val active = tabRepository.activeTab()
+        _showingPage.value = active != null && !active.isHome
+    }
+
+    private fun scheduleUndoClear() {
+        if (undoTimerActive) return
+        undoTimerActive = true
+        viewModelScope.launch {
+            delay(5000)
+            tabRepository.clearUndo()
+            undoTimerActive = false
+        }
+    }
+
+    private fun wipeIncognitoWebStorage() {
+        runCatching {
+            CookieManager.getInstance().removeSessionCookies(null)
+            WebStorage.getInstance().deleteAllData()
+        }
+    }
+
+    fun setIncognitoMode(incognito: Boolean) {
+        tabRepository.setIncognitoMode(incognito)
+    }
+
+    fun dismissIncognitoBanner() {
+        viewModelScope.launch {
+            settingsDataStore.update { it.copy(incognitoBannerDismissed = true) }
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            settingsDataStore.update { it.copy(themeMode = mode.name) }
+        }
+    }
+
+    fun setAccentIndex(index: Int) {
+        viewModelScope.launch {
+            settingsDataStore.update { it.copy(accentIndex = index) }
+        }
     }
 
     fun returnHome() {
@@ -175,6 +299,98 @@ class BrowserViewModel @Inject constructor(
         tabRepository.updateTab(active.tabId) { it.copy(errorInfo = null, isLoading = true) }
         currentWebViewRef?.get()?.let { wv ->
             if (wv.url.isNullOrBlank()) wv.loadUrl(active.url) else wv.reload()
+        }
+    }
+
+    fun toggleDesktopSite() {
+        val active = tabRepository.activeTab() ?: return
+        val next = !active.desktopMode
+        tabRepository.updateTab(active.tabId) { it.copy(desktopMode = next, isLoading = true) }
+    }
+
+    fun toggleCurrentBookmark() {
+        val active = tabRepository.activeTab() ?: return
+        if (active.isHome) return
+        viewModelScope.launch {
+            val existing = bookmarkDao.findByUrl(active.url)
+            if (existing != null) {
+                bookmarkDao.deleteById(existing.id)
+            } else {
+                bookmarkDao.insert(
+                    BookmarkEntity(
+                        title = active.title.ifBlank { active.url },
+                        url = active.url,
+                        folder = "Bookmarks",
+                        createdAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun addBookmark(title: String, url: String, folder: String) {
+        viewModelScope.launch {
+            bookmarkDao.insert(
+                BookmarkEntity(
+                    title = title,
+                    url = url,
+                    folder = folder,
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
+
+    fun updateBookmark(bookmark: BookmarkEntity) {
+        viewModelScope.launch { bookmarkDao.update(bookmark) }
+    }
+
+    fun deleteBookmark(id: Long) {
+        viewModelScope.launch { bookmarkDao.deleteById(id) }
+    }
+
+    fun buildBookmarksHtml(): String {
+        val items = uiState.value.bookmarks
+        val sb = StringBuilder("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n")
+        items.forEach { bm ->
+            val escUrl = bm.url.replace("\"", "&quot;")
+            val escTitle = bm.title.replace("<", "&lt;").replace(">", "&gt;")
+            sb.append("    <DT><A HREF=\"$escUrl\">$escTitle</A>\n")
+        }
+        sb.append("</DL><p>\n")
+        return sb.toString()
+    }
+
+    fun importBookmarksFromHtml(html: String): Int {
+        val regex = Regex("<A\\s+[^>]*HREF=\"([^\"]+)\"[^>]*>([^<]+)</A>", RegexOption.IGNORE_CASE)
+        val matches = regex.findAll(html).toList()
+        if (matches.isEmpty()) return 0
+        viewModelScope.launch {
+            matches.forEach { m ->
+                val url = m.groupValues[1].trim()
+                val title = m.groupValues[2].trim()
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    bookmarkDao.insert(
+                        BookmarkEntity(
+                            title = title.ifBlank { url },
+                            url = url,
+                            folder = "Imported",
+                            createdAt = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            }
+        }
+        return matches.size
+    }
+
+    fun deleteHistoryEntry(id: Long) {
+        viewModelScope.launch { historyDao.deleteById(id) }
+    }
+
+    fun clearHistorySince(sinceMillis: Long) {
+        viewModelScope.launch {
+            if (sinceMillis <= 0L) historyDao.deleteAll() else historyDao.deleteSince(sinceMillis)
         }
     }
 

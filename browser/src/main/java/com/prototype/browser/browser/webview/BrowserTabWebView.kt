@@ -69,6 +69,7 @@ fun createOrReuseBrowserWebView(
     onExternalScheme: (url: String) -> Unit,
     onScrollChanged: (deltaY: Int, scrollY: Int) -> Unit,
     onDownloadRequested: (url: String, contentDisposition: String?, mimeType: String?) -> Unit,
+    onLinkLongPress: (url: String, isImage: Boolean) -> Unit,
 ): WebView {
     val existing = tabRepository.getCachedWebView(tab.tabId)
     val webView = existing ?: WebView(context).apply {
@@ -87,6 +88,32 @@ fun createOrReuseBrowserWebView(
 
     webView.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
         onDownloadRequested(url, contentDisposition, mimeType)
+    }
+
+    webView.setOnLongClickListener {
+        val hit = webView.hitTestResult
+        val extra = hit.extra
+        when (hit.type) {
+            WebView.HitTestResult.SRC_ANCHOR_TYPE,
+            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
+            -> {
+                if (!extra.isNullOrBlank()) {
+                    onLinkLongPress(extra, hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)
+                    true
+                } else {
+                    false
+                }
+            }
+            WebView.HitTestResult.IMAGE_TYPE -> {
+                if (!extra.isNullOrBlank()) {
+                    onLinkLongPress(extra, true)
+                    true
+                } else {
+                    false
+                }
+            }
+            else -> false
+        }
     }
 
     webView.webViewClient = object : WebViewClient() {
@@ -381,6 +408,7 @@ fun BrowserWebViewContainer(
     onExternalScheme: (url: String) -> Unit,
     onScrollChanged: (deltaY: Int, scrollY: Int) -> Unit,
     onDownloadRequested: (url: String, contentDisposition: String?, mimeType: String?) -> Unit,
+    onLinkLongPress: (url: String, isImage: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -401,6 +429,7 @@ fun BrowserWebViewContainer(
             onExternalScheme = onExternalScheme,
             onScrollChanged = onScrollChanged,
             onDownloadRequested = onDownloadRequested,
+            onLinkLongPress = onLinkLongPress,
         )
     }
 
