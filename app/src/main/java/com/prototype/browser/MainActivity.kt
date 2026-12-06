@@ -23,6 +23,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -99,6 +100,8 @@ import com.prototype.browser.downloads.DownloadsManagerScreen
 import com.prototype.browser.downloads.DownloadsViewModel
 import com.prototype.browser.privacy.DomainUtils
 import com.prototype.browser.privacy.FireClearSelection
+import com.prototype.browser.profile.ProfileScreen
+import com.prototype.browser.profile.ProfileViewModel
 import com.prototype.browser.security.AppLockManager
 import com.prototype.browser.security.AppLockScreen
 import com.prototype.browser.security.ConnectionInfoSheet
@@ -111,6 +114,8 @@ import com.prototype.browser.security.SitePermissionPromptDialog
 import com.prototype.browser.security.SitePermissionsScreen
 import com.prototype.browser.security.VaultScreen
 import com.prototype.browser.security.VaultViewModel
+import com.prototype.browser.settings.SettingsScreen
+import com.prototype.browser.settings.SettingsViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -127,6 +132,8 @@ private enum class AppScreen {
     SECURITY_CENTER,
     VAULT,
     PERMISSIONS,
+    SETTINGS,
+    PROFILE,
 }
 
 @AndroidEntryPoint
@@ -177,6 +184,8 @@ class MainActivity : FragmentActivity() {
             val securityViewModel: SecurityCenterViewModel = hiltViewModel()
             val vaultViewModel: VaultViewModel = hiltViewModel()
             val downloadsViewModel: DownloadsViewModel = hiltViewModel()
+            val settingsViewModel: SettingsViewModel = hiltViewModel()
+            val profileViewModel: ProfileViewModel = hiltViewModel()
 
             val browserState by browserViewModel.uiState.collectAsStateWithLifecycle()
             val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -185,6 +194,8 @@ class MainActivity : FragmentActivity() {
             val daState by downloadsViewModel.daState.collectAsStateWithLifecycle()
             val downloadItems by downloadsViewModel.downloads.collectAsStateWithLifecycle()
             val downloadTelemetry by downloadsViewModel.telemetry.collectAsStateWithLifecycle()
+            val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+            val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
             val permissionsList by browserViewModel.permissionFirewall.observeAll().collectAsStateWithLifecycle(emptyList())
             val bgTabId by browserViewModel.backgroundOpenedTabId.collectAsStateWithLifecycle()
             val warningPage by browserViewModel.warningPage.collectAsStateWithLifecycle()
@@ -218,6 +229,12 @@ class MainActivity : FragmentActivity() {
                     delay(2400)
                     toastMsg = null
                 }
+            }
+
+            LaunchedEffect(browserState.settings.webViewDebugEnabled) {
+                WebView.setWebContentsDebuggingEnabled(
+                    BuildConfig.DEBUG && browserState.settings.webViewDebugEnabled,
+                )
             }
 
             // Reset active sensor pill when leaving page
@@ -336,6 +353,51 @@ class MainActivity : FragmentActivity() {
                     val html = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
                     val count = browserViewModel.importBookmarksFromHtml(html)
                     toastMsg = "Imported $count bookmarks" to PrototypeIcons.Check
+                }
+            }
+
+            val pickAvatarPhotoLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickVisualMedia(),
+            ) { uri ->
+                if (uri != null) {
+                    profileViewModel.saveAvatarPhoto(uri)
+                    toastMsg = "Profile photo updated" to PrototypeIcons.Check
+                }
+            }
+
+            val exportProfileLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json"),
+            ) { uri ->
+                if (uri != null) {
+                    scope.launch {
+                        val payload = profileViewModel.buildEncryptedExport()
+                        contentResolver.openOutputStream(uri)?.use { it.write(payload.toByteArray()) }
+                        toastMsg = "Encrypted profile exported" to PrototypeIcons.Check
+                    }
+                }
+            }
+
+            val exportSettingsLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json"),
+            ) { uri ->
+                if (uri != null) {
+                    val payload = settingsViewModel.exportEncryptedSettings()
+                    contentResolver.openOutputStream(uri)?.use { it.write(payload.toByteArray()) }
+                    toastMsg = "Encrypted settings exported" to PrototypeIcons.Check
+                }
+            }
+
+            val importSettingsLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri != null) {
+                    val payload = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val ok = settingsViewModel.importEncryptedSettings(payload)
+                    toastMsg = if (ok) {
+                        "Settings imported" to PrototypeIcons.Check
+                    } else {
+                        "Invalid encrypted backup" to PrototypeIcons.X
+                    }
                 }
             }
 
@@ -640,7 +702,7 @@ class MainActivity : FragmentActivity() {
                                                 uiState = homeState,
                                                 settings = browserState.settings,
                                                 onToggleTheme = homeViewModel::toggleTheme,
-                                                onAvatarClick = { currentScreen = AppScreen.SECURITY_CENTER },
+                                                onAvatarClick = { currentScreen = AppScreen.PROFILE },
                                                 onSubmitQuery = browserViewModel::submitQueryOrUrl,
                                                 onVoiceSearchClick = {
                                                     val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -862,6 +924,91 @@ class MainActivity : FragmentActivity() {
                                             onBack = { currentScreen = AppScreen.SECURITY_CENTER },
                                         )
                                     }
+
+                                    AppScreen.SETTINGS -> {
+                                        SettingsScreen(
+                                            uiState = settingsState,
+                                            appVersionName = BuildConfig.VERSION_NAME,
+                                            isDebugBuild = BuildConfig.DEBUG,
+                                            onUpdateSettings = settingsViewModel::updateSettings,
+                                            onResetCategory = { category ->
+                                                settingsViewModel.resetCategory(category)
+                                                toastMsg = "${category.title} reset" to PrototypeIcons.Check
+                                            },
+                                            onResetAll = {
+                                                settingsViewModel.resetAllSettings()
+                                                toastMsg = "All settings reset" to PrototypeIcons.Check
+                                            },
+                                            onSetLanguage = { tag ->
+                                                settingsViewModel.setAppLanguage(tag)
+                                                toastMsg = (if (tag == "bn") "বাংলা ভাষা নির্বাচিত" else "English selected") to PrototypeIcons.Globe
+                                            },
+                                            onOpenProfile = { currentScreen = AppScreen.PROFILE },
+                                            onOpenSecurityCenter = { currentScreen = AppScreen.SECURITY_CENTER },
+                                            onOpenSitePermissions = { currentScreen = AppScreen.PERMISSIONS },
+                                            onOpenFireOptions = { fireModalVisible = true },
+                                            onOpenDownloadAnything = { currentScreen = AppScreen.DOWNLOAD_ANYTHING },
+                                            onOpenFumux = { toastMsg = "Fumux coming in M7" to PrototypeIcons.Term },
+                                            onRequestDefaultBrowser = requestDefaultBrowser,
+                                            onExportSettings = { exportSettingsLauncher.launch("prototype-settings.json") },
+                                            onImportSettings = { importSettingsLauncher.launch(arrayOf("application/json", "*/*")) },
+                                            onBack = { currentScreen = AppScreen.BROWSER },
+                                        )
+                                    }
+
+                                    AppScreen.PROFILE -> {
+                                        ProfileScreen(
+                                            uiState = profileState,
+                                            onSaveName = { name ->
+                                                val ok = profileViewModel.updateName(name)
+                                                if (ok) toastMsg = "Display name saved" to PrototypeIcons.Check
+                                                ok
+                                            },
+                                            onSaveStatus = { status ->
+                                                profileViewModel.updateStatus(status)
+                                                toastMsg = "Status updated" to PrototypeIcons.Check
+                                            },
+                                            onSelectAvatarColor = profileViewModel::setAvatarColorIndex,
+                                            onPickAvatarPhoto = {
+                                                pickAvatarPhotoLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                                )
+                                            },
+                                            onRemoveAvatarPhoto = {
+                                                profileViewModel.removeAvatarPhoto()
+                                                toastMsg = "Profile photo removed" to PrototypeIcons.Check
+                                            },
+                                            onOpenSecurityCenter = { currentScreen = AppScreen.SECURITY_CENTER },
+                                            onApplyQuickFix = { checkId ->
+                                                profileViewModel.applyQuickFix(checkId)
+                                                toastMsg = "Protection enabled" to PrototypeIcons.Shield
+                                            },
+                                            onExportProfile = { exportProfileLauncher.launch("prototype-profile.json") },
+                                            onDeleteProfile = {
+                                                profileViewModel.deleteProfileData()
+                                                toastMsg = "Profile reset to defaults" to PrototypeIcons.Check
+                                            },
+                                            onAppLockShortcut = {
+                                                settingsViewModel.updateSettings("App Lock") {
+                                                    it.copy(appLockEnabled = !it.appLockEnabled)
+                                                }
+                                            },
+                                            onRequireAuthForEdit = { action ->
+                                                if (browserState.settings.appLockEnabled) {
+                                                    appLockManager.authenticate(
+                                                        activity = this@MainActivity,
+                                                        title = "Edit Profile",
+                                                        subtitle = "Authenticate to modify your profile",
+                                                        onSuccess = action,
+                                                        onError = { err -> toastMsg = err to PrototypeIcons.Lock },
+                                                    )
+                                                } else {
+                                                    action()
+                                                }
+                                            },
+                                            onBack = { currentScreen = AppScreen.BROWSER },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -970,7 +1117,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                     MenuAction.DOWNLOAD_ANYTHING -> currentScreen = AppScreen.DOWNLOAD_ANYTHING
                                     MenuAction.DOWNLOADS -> navigateProtected(AppScreen.DOWNLOADS_MANAGER, browserState.settings.lockDownloads)
-                                    MenuAction.SETTINGS -> currentScreen = AppScreen.SECURITY_CENTER
+                                    MenuAction.SETTINGS -> currentScreen = AppScreen.SETTINGS
                                     MenuAction.FUMUX -> toastMsg = "Fumux coming in M7" to PrototypeIcons.Term
                                     MenuAction.FIRE_BUTTON -> fireModalVisible = true
                                 }
